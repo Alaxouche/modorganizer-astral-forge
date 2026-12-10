@@ -124,7 +124,8 @@ public:
   {
     std::scoped_lock lock(mutex());
     for (const auto& [path, count] : users()) {
-      if (path.size() >= dir.size() && _wcsnicmp(path.c_str(), dir.c_str(), dir.size()) == 0 &&
+      if (path.size() >= dir.size() &&
+          _wcsnicmp(path.c_str(), dir.c_str(), dir.size()) == 0 &&
           (path.size() == dir.size() || path[dir.size()] == L'\\' ||
            path[dir.size()] == L'/')) {
         error = ERROR_BUSY;
@@ -174,7 +175,8 @@ public:
       : m_Buffer(std::move(reference.m_Buffer)),
         m_RealPath(std::move(reference.m_RealPath)), m_Rerouted(reference.m_Rerouted),
         m_PathCreated(reference.m_PathCreated), m_NewReroute(reference.m_NewReroute),
-        m_DirUse(std::move(reference.m_DirUse)), m_FileNode(std::move(reference.m_FileNode))
+        m_DirUse(std::move(reference.m_DirUse)),
+        m_FileNode(std::move(reference.m_FileNode))
   {
     m_FileName           = reference.m_FileName != nullptr ? m_Buffer.c_str() : nullptr;
     reference.m_FileName = nullptr;
@@ -326,8 +328,8 @@ public:
     DWORD err  = GetLastError();
 
     // a folder another thread is removing answers "access denied" until it is gone
-    for (int retry = 0; attr == INVALID_FILE_ATTRIBUTES && err == ERROR_ACCESS_DENIED &&
-                        retry < 20;
+    for (int retry = 0;
+         attr == INVALID_FILE_ATTRIBUTES && err == ERROR_ACCESS_DENIED && retry < 20;
          ++retry) {
       Sleep(1);
       attr = GetFileAttributesW(path.c_str());
@@ -533,7 +535,8 @@ public:
       // most paths are plain drive-letter paths: those need no boost path to be made
       // canonical, nor converting each component to look them up in the tree
       std::wstring_view raw = inPath;
-      if (shared::startswith(inPath, LR"(\\?\)") || shared::startswith(inPath, LR"(\??\)")) {
+      if (shared::startswith(inPath, LR"(\\?\)") ||
+          shared::startswith(inPath, LR"(\??\)")) {
         raw.remove_prefix(4);
       }
       bool plain = isPlainDrivePath(raw);
@@ -556,10 +559,10 @@ public:
       } else {
         const RedirectionTreeContainer& table =
             inverse ? context->inverseTable() : context->redirectionTable();
-        result.m_FileNode =
-            plain ? table->findNodeUtf8(shared::string_cast<std::string>(
-                        result.m_RealPath, shared::CodePage::UTF8))
-                  : table->findNode(fs::path(result.m_RealPath));
+        result.m_FileNode = plain
+                                ? table->findNodeUtf8(shared::string_cast<std::string>(
+                                      result.m_RealPath, shared::CodePage::UTF8))
+                                : table->findNode(fs::path(result.m_RealPath));
 
         if (result.m_FileNode.get() && (!result.m_FileNode->data().linkTarget.empty() ||
                                         result.m_FileNode->isDirectory())) {

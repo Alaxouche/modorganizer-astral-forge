@@ -59,7 +59,6 @@ private:
   std::bitset<static_cast<size_t>(MutExHookGroup::LAST)> m_ActiveGroups;
 };
 
-
 HookCallContext::HookCallContext() : m_Active(true), m_Group(MutExHookGroup::NO_GROUP)
 {
   updateLastError();

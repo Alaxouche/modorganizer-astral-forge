@@ -40,9 +40,9 @@ namespace
   // what the disk says of a directory of the tree
   struct Checked
   {
-    bool missing;             // its own path is not on the disk
-    bool sourceIsDirectory;   // the directory it is rerouted to is
-    bool sourceChecked;       // sourceIsDirectory was asked
+    bool missing;            // its own path is not on the disk
+    bool sourceIsDirectory;  // the directory it is rerouted to is
+    bool sourceChecked;      // sourceIsDirectory was asked
     uint64_t changes;
     LONG64 generation;
     ULONGLONG time;
@@ -78,7 +78,8 @@ namespace
 
   bool isMissingStatus(NTSTATUS status)
   {
-    return status == STATUS_OBJECT_NAME_NOT_FOUND || status == STATUS_OBJECT_PATH_NOT_FOUND;
+    return status == STATUS_OBJECT_NAME_NOT_FOUND ||
+           status == STATUS_OBJECT_PATH_NOT_FOUND;
   }
 
   // a component the disk would look up as a plain name; Windows drops the spaces and
@@ -131,7 +132,8 @@ namespace
         USVFS_COUNT("missing.tree");
       } else if (now - iter->second.time > ttl) {
         USVFS_COUNT("missing.expired");
-      } else if (source != nullptr && iter->second.missing && !iter->second.sourceChecked) {
+      } else if (source != nullptr && iter->second.missing &&
+                 !iter->second.sourceChecked) {
         USVFS_COUNT("missing.nosource");
       } else {
         USVFS_COUNT("missing.hit");
@@ -168,10 +170,10 @@ Known lookup(const HookContext::ConstPtr& context, std::wstring_view plainPath)
   const std::string utf8 = ush::string_cast<std::string>(
       plainPath.data(), ush::CodePage::UTF8, plainPath.size());
   size_t missingStart = 0;
-  const auto node =
-      context->redirectionTable()->findDeepestUtf8(utf8, missingStart);
+  const auto node = context->redirectionTable()->findDeepestUtf8(utf8, missingStart);
   if (node.get() == nullptr || missingStart == 0) {
-    usvfs::stats::noteReason(node.get() == nullptr ? "in-tree-or-no-root" : "outside-tree");
+    usvfs::stats::noteReason(node.get() == nullptr ? "in-tree-or-no-root"
+                                                   : "outside-tree");
     return known;
   }
 
@@ -199,8 +201,8 @@ Known lookup(const HookContext::ConstPtr& context, std::wstring_view plainPath)
   }
 
   // the directory of the tree, as the caller named it
-  std::wstring directory = ush::string_cast<std::wstring>(
-      utf8.c_str(), ush::CodePage::UTF8, missingStart);
+  std::wstring directory =
+      ush::string_cast<std::wstring>(utf8.c_str(), ush::CodePage::UTF8, missingStart);
   while (directory.size() > 3 && directory.back() == L'\\') {
     directory.pop_back();
   }

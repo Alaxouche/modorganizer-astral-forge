@@ -819,7 +819,8 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
       std::wstring sourceP(source);
       std::wstring sourceW      = sourceP + L"\\";
       std::wstring destinationW = std::wstring(destination) + L"\\";
-      if (sourceP.length() >= MAX_PATH && !ush::startswith(sourceP.c_str(), LR"(\\?\)")) {
+      if (sourceP.length() >= MAX_PATH &&
+          !ush::startswith(sourceP.c_str(), LR"(\\?\)")) {
         // Windows takes a \\?\ path as it is: the forward slashes MO2 passes would make
         // a long source folder read as empty
         std::replace(sourceP.begin(), sourceP.end(), L'/', L'\\');
@@ -917,7 +918,8 @@ BOOL WINAPI usvfsVirtualLinkDirectoryListing(LPCWSTR source, LPCWSTR destination
     const auto skipDirectories  = context->skipDirectories();
     const auto skipFileSuffixes = context->skipFileSuffixes();
 
-    const std::string sourceU8 = ush::string_cast<std::string>(source, ush::CodePage::UTF8);
+    const std::string sourceU8 =
+        ush::string_cast<std::string>(source, ush::CodePage::UTF8);
     const std::string destinationU8 =
         ush::string_cast<std::string>(destination, ush::CodePage::UTF8);
 
@@ -931,12 +933,13 @@ BOOL WINAPI usvfsVirtualLinkDirectoryListing(LPCWSTR source, LPCWSTR destination
 
     // the node of the directory the last file went to: the files of a directory come
     // one after the other, and need not be looked up from the root each. The node is in
-    // the shared memory of the tree, which is replaced by a larger block when it is full
-    // (any insertion can do that, a directory's as well): it is only used while the
-    // tree's root is the one it was found under, and found again after a directory was
-    // added. Using it after the block was replaced crashed MO2 while linking the VFS.
+    // the shared memory of the tree, which is replaced by a larger block when it is
+    // full (any insertion can do that, a directory's as well): it is only used while
+    // the tree's root is the one it was found under, and found again after a directory
+    // was added. Using it after the block was replaced crashed MO2 while linking the
+    // VFS.
     std::string currentDirU8;
-    usvfs::RedirectionTree* currentDir     = nullptr;
+    usvfs::RedirectionTree* currentDir        = nullptr;
     const usvfs::RedirectionTree* currentRoot = nullptr;
 
     for (LPCWSTR entry = listing; *entry != L'\0'; entry += wcslen(entry) + 1) {
@@ -957,7 +960,7 @@ BOOL WINAPI usvfsVirtualLinkDirectoryListing(LPCWSTR source, LPCWSTR destination
         continue;
       }
 
-      const size_t slash       = relative.find_last_of('\\');
+      const size_t slash = relative.find_last_of('\\');
       const std::string nameU8 =
           slash == std::string::npos ? relative : relative.substr(slash + 1);
       const std::string sourceDirU8 =
@@ -976,11 +979,12 @@ BOOL WINAPI usvfsVirtualLinkDirectoryListing(LPCWSTR source, LPCWSTR destination
           continue;
         }
 
-        const std::wstring destinationDir =
-            ush::string_cast<std::wstring>(destinationDirU8 + nameU8, ush::CodePage::UTF8);
+        const std::wstring destinationDir = ush::string_cast<std::wstring>(
+            destinationDirU8 + nameU8, ush::CodePage::UTF8);
         if ((flags & LINKFLAG_FAILIFEXISTS) &&
             winapi::ex::wide::fileExists(destinationDir.c_str())) {
-          // the static link of this directory would have failed and linked nothing of it
+          // the static link of this directory would have failed and linked nothing of
+          // it
           skippedPrefix = relative + "\\";
           continue;
         }
@@ -1006,15 +1010,17 @@ BOOL WINAPI usvfsVirtualLinkDirectoryListing(LPCWSTR source, LPCWSTR destination
           currentDirU8 = destinationDirU8;
           currentRoot  = table.get();
           auto node    = table->findNode(bfs::path(ush::string_cast<std::wstring>(
-              destinationDirU8.substr(0, destinationDirU8.size() - 1), ush::CodePage::UTF8)));
+              destinationDirU8.substr(0, destinationDirU8.size() - 1),
+              ush::CodePage::UTF8)));
           currentDir   = node.get() != nullptr ? node.get().get() : nullptr;
         }
         if (!table.addFileBelow(currentDir, nameU8,
-                                usvfs::RedirectionDataLocal(sourceDirU8 + nameU8), true)) {
+                                usvfs::RedirectionDataLocal(sourceDirU8 + nameU8),
+                                true)) {
           currentDirU8.clear();
           currentDir = nullptr;
-          table.addFile(bfs::path(ush::string_cast<std::wstring>(destinationDirU8 + nameU8,
-                                                                 ush::CodePage::UTF8)),
+          table.addFile(bfs::path(ush::string_cast<std::wstring>(
+                            destinationDirU8 + nameU8, ush::CodePage::UTF8)),
                         usvfs::RedirectionDataLocal(sourceDirU8 + nameU8), true);
         }
 
@@ -1053,8 +1059,9 @@ BOOL WINAPI usvfsVirtualLinkReserve(size_t entries, size_t chars)
     if (context->redirectionTable().reserve(bytes)) {
       size_t size = 0, freeBytes = 0;
       context->redirectionTable().memoryUse(size, freeBytes);
-      spdlog::get("usvfs")->info("tree reserved for {} entries, {} chars: size {}, free {}",
-                                 entries, chars, size, freeBytes);
+      spdlog::get("usvfs")->info(
+          "tree reserved for {} entries, {} chars: size {}, free {}", entries, chars,
+          size, freeBytes);
       context->updateParameters();
     }
     return TRUE;

@@ -5,7 +5,8 @@
 namespace usvfs
 {
 
-// whether the process runs under Wine (Proton included), whose ntdll exports its version
+// whether the process runs under Wine (Proton included), whose ntdll exports its
+// version
 inline bool runningUnderWine()
 {
   static const bool wine =

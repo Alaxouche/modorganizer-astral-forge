@@ -586,7 +586,8 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
   }
   if (fixedError != originalError)
     callContext.updateLastError(fixedError);
-  usvfs::stats::noteWin32(reroute.wasRerouted(), res != INVALID_FILE_ATTRIBUTES, fixedError);
+  usvfs::stats::noteWin32(reroute.wasRerouted(), res != INVALID_FILE_ATTRIBUTES,
+                          fixedError);
 
   if (reroute.wasRerouted() || fixedError != originalError) {
     LOG_CALL()
@@ -995,7 +996,6 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressW(LPCWSTR lpExistingFileName,
 {
   // listings kept in memory may show what this changes
   usvfs::listing::noteChange();
-
 
   // TODO: Remove all redundant hooks to moveFile alternatives.
   // it would appear that all other moveFile functions end up calling this one with no
@@ -1588,16 +1588,17 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
         RerouteW::isPlainDrivePath(original) &&
         k32DeleteTracker.lookup(original).empty() &&
         k32DeleteTracker.lookup(original.substr(0, slash)).empty()) {
-      const usvfs::missing::Known known = usvfs::missing::lookup(READ_CONTEXT(), original);
+      const usvfs::missing::Known known =
+          usvfs::missing::lookup(READ_CONTEXT(), original);
       if (known.parentInTree && known.parentSourceIsDirectory) {
         finalPath = known.parentSource;
         finalPath /= original.substr(slash + 1);
-        searched  = true;
+        searched = true;
         usvfs::stats::noteAnswered();
         PRE_REALCALL
         usedRewrite = true;
-        res         = ::FindFirstFileExW(finalPath.c_str(), fInfoLevelId, lpFindFileData,
-                                         fSearchOp, lpSearchFilter, dwAdditionalFlags);
+        res = ::FindFirstFileExW(finalPath.c_str(), fInfoLevelId, lpFindFileData,
+                                 fSearchOp, lpSearchFilter, dwAdditionalFlags);
         POST_REALCALL
       }
     }
@@ -1620,8 +1621,9 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
   // parent to. The search above already lists the virtual directory through the hooks,
   // so that second search found nothing more and doubled the cost of every miss.
 
-  // The directory handle FindFirstFileExW opens for the search is noted with its path by
-  // the NtOpenFile hook; the search handle it returns is no handle the listing hooks see.
+  // The directory handle FindFirstFileExW opens for the search is noted with its path
+  // by the NtOpenFile hook; the search handle it returns is no handle the listing hooks
+  // see.
 
   LOG_CALL()
       .PARAM(lpFileName)
@@ -1729,9 +1731,9 @@ DWORD WINAPI usvfs::hook_GetPrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKey
   RerouteW reroute = RerouteW::create(
       READ_CONTEXT(), callContext, ush::string_cast<std::wstring>(lpFileName).c_str());
 
-  if (const auto cached = ini_cache::getStringA(lpAppName, lpKeyName, lpDefault,
-                                                lpReturnedString, nSize,
-                                                reroute.fileName())) {
+  if (const auto cached =
+          ini_cache::getStringA(lpAppName, lpKeyName, lpDefault, lpReturnedString,
+                                nSize, reroute.fileName())) {
     res = *cached;
     callContext.updateLastError();
     logIniCacheProgress();
@@ -1778,9 +1780,9 @@ DWORD WINAPI usvfs::hook_GetPrivateProfileStringW(LPCWSTR lpAppName, LPCWSTR lpK
 
   RerouteW reroute = RerouteW::create(READ_CONTEXT(), callContext, lpFileName);
 
-  if (const auto cached = ini_cache::getStringW(lpAppName, lpKeyName, lpDefault,
-                                                lpReturnedString, nSize,
-                                                reroute.fileName())) {
+  if (const auto cached =
+          ini_cache::getStringW(lpAppName, lpKeyName, lpDefault, lpReturnedString,
+                                nSize, reroute.fileName())) {
     res = *cached;
     callContext.updateLastError();
     logIniCacheProgress();

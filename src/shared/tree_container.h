@@ -172,7 +172,8 @@ public:
       DecomposablePath dp(name.string());
 
       try {
-        auto node = addNode(m_TreeMeta->tree.get(), dp, data, overwrite, flags, allocator());
+        auto node =
+            addNode(m_TreeMeta->tree.get(), dp, data, overwrite, flags, allocator());
         bumpTreeGeneration();
         return node;
       } catch (const bi::bad_alloc&) {
@@ -250,11 +251,11 @@ public:
       reassign();
     }
 
-    const size_t size     = m_SHM->get_size();
-    const size_t freeNow  = m_SHM->get_free_memory();
-    const size_t used     = size - freeNow;
+    const size_t size    = m_SHM->get_size();
+    const size_t freeNow = m_SHM->get_free_memory();
+    const size_t used    = size - freeNow;
     // createSHM takes the size as an unsigned int
-    const size_t maxSize  = size_t(1) << 31;
+    const size_t maxSize = size_t(1) << 31;
     if (freeNow >= freeBytes || size >= maxSize) {
       return false;
     }

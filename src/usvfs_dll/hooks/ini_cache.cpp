@@ -48,8 +48,8 @@ namespace
     LARGE_INTEGER EndOfFile;
     ULONG FileAttributes;
   };
-  using QueryFullAttributes = LONG(NTAPI*)(NtObjectAttributes*,
-                                           NtNetworkOpenInformation*);
+  using QueryFullAttributes           = LONG(NTAPI*)(NtObjectAttributes*,
+                                                     NtNetworkOpenInformation*);
   constexpr ULONG kObjCaseInsensitive = 0x40;
 
   struct Stamp
@@ -79,9 +79,15 @@ namespace
     std::unordered_map<std::string, std::unordered_map<std::string, Span>> sections;
   };
 
-  bool isBlank(char c) { return c == ' ' || c == '\t'; }
+  bool isBlank(char c)
+  {
+    return c == ' ' || c == '\t';
+  }
 
-  char foldAscii(char c) { return (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c; }
+  char foldAscii(char c)
+  {
+    return (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c;
+  }
 
   std::string folded(std::string_view s)
   {
@@ -113,7 +119,7 @@ namespace
         return false;  // NUL (UTF-16), form feed, ctrl-Z...: Windows' handling unknown
     }
     std::unordered_map<std::string, Span>* section = nullptr;
-    size_t i = 0;
+    size_t i                                       = 0;
     while (i < n) {
       size_t end = t.find_first_of("\r\n", i);
       if (end == std::string::npos)
@@ -131,8 +137,8 @@ namespace
           }
           size_t nb = b + 1, ne = close;
           trim(t, nb, ne);
-          auto [it, inserted] =
-              file.sections.try_emplace(folded(std::string_view(t).substr(nb, ne - nb)));
+          auto [it, inserted] = file.sections.try_emplace(
+              folded(std::string_view(t).substr(nb, ne - nb)));
           section = inserted ? &it->second : nullptr;  // a later one is not read
         } else if (section) {
           const size_t eq = t.find('=', b);
@@ -141,7 +147,8 @@ namespace
             trim(t, kb, ke);
             trim(t, vb, ve);
             if (ke > kb) {
-              if (ve - vb >= 2 && (t[vb] == '"' || t[vb] == '\'') && t[ve - 1] == t[vb]) {
+              if (ve - vb >= 2 && (t[vb] == '"' || t[vb] == '\'') &&
+                  t[ve - 1] == t[vb]) {
                 ++vb;
                 --ve;
               }
@@ -187,8 +194,8 @@ namespace
 
   QueryFullAttributes queryFullAttributes()
   {
-    static const auto fn = reinterpret_cast<QueryFullAttributes>(
-        ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtQueryFullAttributesFile"));
+    static const auto fn = reinterpret_cast<QueryFullAttributes>(::GetProcAddress(
+        ::GetModuleHandleW(L"ntdll.dll"), "NtQueryFullAttributesFile"));
     return fn;
   }
 
@@ -198,9 +205,10 @@ namespace
     static const std::unordered_set<std::wstring> names = [] {
       std::unordered_set<std::wstring> result;
       HKEY key;
-      if (::RegOpenKeyExW(HKEY_LOCAL_MACHINE,
-                          L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\IniFileMapping",
-                          0, KEY_READ, &key) == ERROR_SUCCESS) {
+      if (::RegOpenKeyExW(
+              HKEY_LOCAL_MACHINE,
+              L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\IniFileMapping", 0,
+              KEY_READ, &key) == ERROR_SUCCESS) {
         wchar_t name[256];
         for (DWORD i = 0;; ++i) {
           DWORD length = 256;
@@ -222,10 +230,9 @@ namespace
   // the full path of an absolute drive or UNC path, or empty
   std::wstring fullPath(const std::wstring& path)
   {
-    const bool drive = path.size() > 3 && path[1] == L':' &&
-                       (path[2] == L'\\' || path[2] == L'/') &&
-                       ((path[0] >= L'A' && path[0] <= L'Z') ||
-                        (path[0] >= L'a' && path[0] <= L'z'));
+    const bool drive =
+        path.size() > 3 && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/') &&
+        ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z'));
     const bool unc = path.size() > 2 && (path[0] == L'\\' || path[0] == L'/') &&
                      (path[1] == L'\\' || path[1] == L'/') && path[2] != L'?' &&
                      path[2] != L'.';
@@ -243,13 +250,14 @@ namespace
     const QueryFullAttributes query = queryFullAttributes();
     if (!query)
       return false;
-    std::wstring nt = (full[0] == L'\\') ? L"\\??\\UNC" + full.substr(1) : L"\\??\\" + full;
+    std::wstring nt =
+        (full[0] == L'\\') ? L"\\??\\UNC" + full.substr(1) : L"\\??\\" + full;
     if (nt.size() * sizeof(wchar_t) >= 0xFFFF)
       return false;
-    NtString name{USHORT(nt.size() * sizeof(wchar_t)), USHORT(nt.size() * sizeof(wchar_t)),
-                  nt.data()};
+    NtString name{USHORT(nt.size() * sizeof(wchar_t)),
+                  USHORT(nt.size() * sizeof(wchar_t)), nt.data()};
     NtObjectAttributes attributes{sizeof(NtObjectAttributes), nullptr, &name,
-                                  kObjCaseInsensitive, nullptr, nullptr};
+                                  kObjCaseInsensitive,        nullptr, nullptr};
     NtNetworkOpenInformation info{};
     if (query(&attributes, &info) < 0 ||
         (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
@@ -271,14 +279,16 @@ namespace
 
   bool readText(const std::wstring& full, LONGLONG size, std::string& text)
   {
-    HANDLE h = ::CreateFileW(full.c_str(), GENERIC_READ,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                             nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    HANDLE h =
+        ::CreateFileW(full.c_str(), GENERIC_READ,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                      OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (h == INVALID_HANDLE_VALUE)
       return false;
     text.resize(static_cast<size_t>(size));
-    DWORD read  = 0;
-    const BOOL ok = size == 0 || ::ReadFile(h, text.data(), DWORD(size), &read, nullptr);
+    DWORD read = 0;
+    const BOOL ok =
+        size == 0 || ::ReadFile(h, text.data(), DWORD(size), &read, nullptr);
     char extra;
     DWORD more = 0;
     // a file that grew since its size was asked is not taken
@@ -333,7 +343,7 @@ namespace
           m_bytes -= slot->text.size();
         if (m_bytes + file->text.size() > kMaxTotalBytes) {
           m_files.clear();
-          m_bytes = 0;
+          m_bytes      = 0;
           m_files[key] = file;
         } else {
           slot = file;
@@ -352,7 +362,8 @@ namespace
   Cache& cache = *new Cache;  // never destroyed: hooks may run during process exit
 
   // the value of the key, or nullptr when the section or the key is not in the file
-  const Span* find(const IniFile& file, const std::string& section, const std::string& key)
+  const Span* find(const IniFile& file, const std::string& section,
+                   const std::string& key)
   {
     auto s = file.sections.find(section);
     if (s == file.sections.end())

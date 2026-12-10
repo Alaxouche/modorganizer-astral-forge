@@ -616,9 +616,9 @@ LPVOID TrampolinePool::barrierInt(LPVOID func)
 
 LPVOID TrampolinePool::releaseInt(LPVOID func)
 {
-  DWORD lastError = GetLastError();
+  DWORD lastError    = GetLastError();
   TThreadMap* guards = threadGuards();
-  auto iter          = (guards != nullptr) ? guards->find(func) : TThreadMap::iterator();
+  auto iter = (guards != nullptr) ? guards->find(func) : TThreadMap::iterator();
   if ((guards == nullptr) || (iter == guards->end())) {
     spdlog::get("hooks")->error("failed to release barrier for func {}", func);
     ::SetLastError(lastError);

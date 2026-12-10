@@ -16,16 +16,17 @@
 // clock's resolution.
 //
 // Only the plain case is answered: a section and a key that are non-empty printable
-// ASCII without surrounding blanks, an absolute path, a file of single-byte text without
-// control characters other than tab, CR and LF, a single-byte ANSI code page, a buffer
-// with room left after the answer and its terminating null (when it just fits, Windows
-// sets ERROR_MORE_DATA though nothing is cut), and a file that IniFileMapping does not redirect to the
-// registry. Anything else returns std::nullopt and goes to Windows, as do lists of
-// sections or keys. The answers follow what Windows 11 does (tests/inicheck.cpp checks
-// every key of every INI of an instance against it):
+// ASCII without surrounding blanks, an absolute path, a file of single-byte text
+// without control characters other than tab, CR and LF, a single-byte ANSI code page, a
+// buffer with room left after the answer and its terminating null (when it just fits,
+// Windows sets ERROR_MORE_DATA though nothing is cut), and a file that IniFileMapping
+// does not redirect to the registry. Anything else returns std::nullopt and goes to
+// Windows, as do lists of sections or keys. The answers follow what Windows 11 does
+// (tests/inicheck.cpp checks every key of every INI of an instance against it):
 // - a line is ended by CR or LF; blanks (space, tab) before its first character are
 //   skipped; a line starting with ';' is a comment ('#' is not);
-// - '[' starts a section: its name runs to the first ']' or the end of the line, without
+// - '[' starts a section: its name runs to the first ']' or the end of the line,
+// without
 //   surrounding blanks, and what follows the ']' is ignored; only the first section of
 //   a name is read, later ones are skipped whole;
 // - a key is the text before the first '=', without surrounding blanks; a line without

@@ -88,8 +88,7 @@ public:
 private:
   using StringAllocatorT = shared::VoidAllocatorT::rebind<shared::StringT>::other;
 
-  using ProcessAllocatorT =
-      shared::VoidAllocatorT::rebind<RegisteredProcess>::other;
+  using ProcessAllocatorT = shared::VoidAllocatorT::rebind<RegisteredProcess>::other;
 
   using ForcedLibraryAllocatorT = shared::VoidAllocatorT::rebind<ForcedLibrary>::other;
 
@@ -97,9 +96,9 @@ private:
       boost::container::flat_set<shared::StringT, std::less<shared::StringT>,
                                  StringAllocatorT>;
 
-  using ProcessList = boost::container::flat_set<RegisteredProcess,
-                                                 std::less<RegisteredProcess>,
-                                                 ProcessAllocatorT>;
+  using ProcessList =
+      boost::container::flat_set<RegisteredProcess, std::less<RegisteredProcess>,
+                                 ProcessAllocatorT>;
 
   using FileSuffixSkipList =
       boost::container::flat_set<shared::StringT, std::less<shared::StringT>,

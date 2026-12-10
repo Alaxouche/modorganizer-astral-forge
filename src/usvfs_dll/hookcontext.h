@@ -20,9 +20,9 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 */
 #pragma once
 
+#include "contextlock.h"
 #include "dllimport.h"
 #include "redirectiontree.h"
-#include "contextlock.h"
 #include "stats.h"
 #include "tree_container.h"
 #include <directory_tree.h>
@@ -220,21 +220,24 @@ private:
 #define HOOK_START_GROUP(group)                                                        \
   try {                                                                                \
     HookCallContext callContext(group);                                                \
-    static usvfs::stats::Slot* const usvfsStatsSlot = usvfs::stats::slot(__FUNCTION__); \
+    static usvfs::stats::Slot* const usvfsStatsSlot =                                  \
+        usvfs::stats::slot(__FUNCTION__);                                              \
     usvfs::stats::HookTimer usvfsStatsTimer(usvfsStatsSlot);
 
 #define HOOK_START                                                                     \
   try {                                                                                \
     HookCallContext callContext;                                                       \
-    static usvfs::stats::Slot* const usvfsStatsSlot = usvfs::stats::slot(__FUNCTION__); \
+    static usvfs::stats::Slot* const usvfsStatsSlot =                                  \
+        usvfs::stats::slot(__FUNCTION__);                                              \
     usvfs::stats::HookTimer usvfsStatsTimer(usvfsStatsSlot);
 
-// a second block of a hook, after a HOOK_END that let its group go: its time adds to the
-// same call instead of counting another one
+// a second block of a hook, after a HOOK_END that let its group go: its time adds to
+// the same call instead of counting another one
 #define HOOK_START_AGAIN                                                               \
   try {                                                                                \
     HookCallContext callContext;                                                       \
-    static usvfs::stats::Slot* const usvfsStatsSlot = usvfs::stats::slot(__FUNCTION__); \
+    static usvfs::stats::Slot* const usvfsStatsSlot =                                  \
+        usvfs::stats::slot(__FUNCTION__);                                              \
     usvfs::stats::HookTimer usvfsStatsTimer(usvfsStatsSlot, false);
 
 #define HOOK_END                                                                       \

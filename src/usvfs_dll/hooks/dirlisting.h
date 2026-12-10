@@ -33,9 +33,9 @@ uint64_t changeCount();
 // everything kept for a handle that is being closed
 void forgetHandle(HANDLE handle);
 
-// Answers a directory query on a handle whose path is dirPath (as the caller opened it).
-// Returns false when the query is not one this can answer (an asynchronous query, an
-// information class without file names); the caller then handles it.
+// Answers a directory query on a handle whose path is dirPath (as the caller opened
+// it). Returns false when the query is not one this can answer (an asynchronous query,
+// an information class without file names); the caller then handles it.
 bool query(HANDLE fileHandle, const std::wstring& dirPath, bool hasSearchPath,
            PIO_STATUS_BLOCK ioStatusBlock, PVOID fileInformation, ULONG length,
            FILE_INFORMATION_CLASS fileInformationClass, bool returnSingleEntry,

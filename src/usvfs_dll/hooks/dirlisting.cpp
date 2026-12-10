@@ -24,8 +24,8 @@
 
 #include "../hookcallcontext.h"
 #include "../hookcontext.h"
-#include "missing.h"
 #include "../stats.h"
+#include "missing.h"
 
 namespace ush = usvfs::shared;
 
@@ -102,7 +102,7 @@ namespace
   {
     ULONG nameOffset;        // the name follows the fixed part
     ULONG nameLengthOffset;  // in bytes
-    int attributesOffset = -1;
+    int attributesOffset  = -1;
     int shortLengthOffset = -1;
     int shortNameOffset   = -1;
   };
@@ -161,7 +161,10 @@ namespace
     return value;
   }
 
-  void writeULong(std::byte* p, ULONG value) { std::memcpy(p, &value, sizeof(value)); }
+  void writeULong(std::byte* p, ULONG value)
+  {
+    std::memcpy(p, &value, sizeof(value));
+  }
 
   std::wstring_view recordName(const std::byte* record, const Layout& layout)
   {
@@ -170,7 +173,10 @@ namespace
             bytes / sizeof(wchar_t)};
   }
 
-  std::wstring upper(std::wstring_view s) { return ush::to_upper(std::wstring(s)); }
+  std::wstring upper(std::wstring_view s)
+  {
+    return ush::to_upper(std::wstring(s));
+  }
 
   // ---------------------------------------------------------------------------
   // a listing, the records one after the other without padding
@@ -268,11 +274,10 @@ namespace
     NTSTATUS status = STATUS_SUCCESS;
     for (;;) {
       IO_STATUS_BLOCK iosb{};
-      status = ::NtQueryDirectoryFile(handle, nullptr, nullptr, nullptr, &iosb,
-                                      buffer.data(), static_cast<ULONG>(buffer.size()),
-                                      fileInformationClass, FALSE,
-                                      first ? pattern : nullptr,
-                                      first && restart ? TRUE : FALSE);
+      status = ::NtQueryDirectoryFile(
+          handle, nullptr, nullptr, nullptr, &iosb, buffer.data(),
+          static_cast<ULONG>(buffer.size()), fileInformationClass, FALSE,
+          first ? pattern : nullptr, first && restart ? TRUE : FALSE);
       if (status == STATUS_BUFFER_OVERFLOW && iosb.Information == 0 &&
           buffer.size() < 1024 * 1024) {
         buffer.resize(buffer.size() * 2);
@@ -331,10 +336,11 @@ namespace
 
     HANDLE handle = INVALID_HANDLE_VALUE;
     IO_STATUS_BLOCK iosb{};
-    const NTSTATUS status = ::NtOpenFile(
-        &handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &attributes, &iosb,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT);
+    const NTSTATUS status =
+        ::NtOpenFile(&handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &attributes, &iosb,
+                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                     FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                         FILE_OPEN_FOR_BACKUP_INTENT);
     return status == STATUS_SUCCESS ? handle : INVALID_HANDLE_VALUE;
   }
 
@@ -387,7 +393,8 @@ namespace
            _wcsnicmp(name.data(), expected.data(), name.size()) == 0;
   }
 
-  // the record of an entry, from the record of its file as its source directory lists it
+  // the record of an entry, from the record of its file as its source directory lists
+  // it
   void fillEntry(VirtualEntry& entry, const std::byte* record, const Layout& layout)
   {
     if (entry.record) {
@@ -406,7 +413,8 @@ namespace
     // under Wine most of all.
     if (layout.shortLengthOffset >= 0) {
       std::memset(out.data() + layout.shortLengthOffset, 0,
-                  layout.shortNameOffset - layout.shortLengthOffset + 12 * sizeof(wchar_t));
+                  layout.shortNameOffset - layout.shortLengthOffset +
+                      12 * sizeof(wchar_t));
     }
     writeULong(out.data(), 0);
     entry.record = std::move(out);
@@ -558,9 +566,8 @@ namespace
 
   bool endsWithNoCase(std::wstring_view s, std::wstring_view suffix)
   {
-    return s.size() >= suffix.size() &&
-           _wcsnicmp(s.data() + s.size() - suffix.size(), suffix.data(),
-                     suffix.size()) == 0;
+    return s.size() >= suffix.size() && _wcsnicmp(s.data() + s.size() - suffix.size(),
+                                                  suffix.data(), suffix.size()) == 0;
   }
 
   // the skip lists of the instance, which MO2 gives in UTF-8, as wide strings
@@ -596,11 +603,10 @@ namespace
 
   // Makes the listing of a directory, or returns null when it has nothing virtual: the
   // caller then lists it natively.
-  std::shared_ptr<const Listing> makeListing(HANDLE fileHandle, const std::wstring& dirPath,
-                                             bool hasSearchPath,
-                                             FILE_INFORMATION_CLASS fileInformationClass,
-                                             const Layout& layout,
-                                             PUNICODE_STRING fileName, bool restart)
+  std::shared_ptr<const Listing>
+  makeListing(HANDLE fileHandle, const std::wstring& dirPath, bool hasSearchPath,
+              FILE_INFORMATION_CLASS fileInformationClass, const Layout& layout,
+              PUNICODE_STRING fileName, bool restart)
   {
     std::vector<VirtualEntry> entries;
     bool fromMod = false;
@@ -610,15 +616,18 @@ namespace
     {
       const auto context = usvfs::HookContext::readAccess(__FUNCTION__);
       USVFS_PHASE(treePhase, "list.tree");
-      // a drive-letter path is looked up without boost (findNodeUtf8 finds the same node)
+      // a drive-letter path is looked up without boost (findNodeUtf8 finds the same
+      // node)
       const std::wstring lookupPath = treePath(dirPath);
       const bool plain = lookupPath.size() >= 3 && iswalpha(lookupPath[0]) &&
                          lookupPath[1] == L':' && lookupPath[2] == L'\\' &&
                          lookupPath.find(L"..") == std::wstring::npos;
       const auto node =
-          plain ? context->redirectionTable()->findNodeUtf8(ush::string_cast<std::string>(
-                      lookupPath.c_str(), ush::CodePage::UTF8, lookupPath.size()))
-                : context->redirectionTable()->findNode(boost::filesystem::path(lookupPath));
+          plain
+              ? context->redirectionTable()->findNodeUtf8(ush::string_cast<std::string>(
+                    lookupPath.c_str(), ush::CodePage::UTF8, lookupPath.size()))
+              : context->redirectionTable()->findNode(
+                    boost::filesystem::path(lookupPath));
       if (node.get() == nullptr) {
         return nullptr;
       }
@@ -642,7 +651,8 @@ namespace
         }
 
         VirtualEntry entry;
-        entry.name = ush::string_cast<std::wstring>(subNode->name(), ush::CodePage::UTF8);
+        entry.name =
+            ush::string_cast<std::wstring>(subNode->name(), ush::CodePage::UTF8);
 
         std::wstring source =
             subNode->data().linkTarget.length() > 0
@@ -693,7 +703,8 @@ namespace
     bool exactInTree = false;
     if (!entries.empty() && fileName != nullptr && fileName->Buffer != nullptr &&
         fileName->Length > 0) {
-      const std::wstring_view pattern(fileName->Buffer, fileName->Length / sizeof(wchar_t));
+      const std::wstring_view pattern(fileName->Buffer,
+                                      fileName->Length / sizeof(wchar_t));
       exactInTree = pattern.find_first_of(L"*?<>\"~") == std::wstring_view::npos;
     }
 
@@ -747,10 +758,9 @@ namespace
               [&](const std::byte* record, size_t size) {
                 const std::wstring_view name = recordName(record, layout);
                 if (fromMod && name != L"." && name != L"..") {
-                  const bool directory =
-                      layout.attributesOffset >= 0 &&
-                      (readULong(record + layout.attributesOffset) &
-                       FILE_ATTRIBUTE_DIRECTORY) != 0;
+                  const bool directory = layout.attributesOffset >= 0 &&
+                                         (readULong(record + layout.attributesOffset) &
+                                          FILE_ATTRIBUTE_DIRECTORY) != 0;
                   if (isSkipped(name, directory, skipSuffixes, skipDirectories)) {
                     return;
                   }
@@ -931,7 +941,8 @@ bool query(HANDLE fileHandle, const std::wstring& dirPath, bool hasSearchPath,
       key += std::to_wstring(static_cast<int>(fileInformationClass));
       key += L'|';
       if (fileName != nullptr && fileName->Buffer != nullptr) {
-        key += upper(std::wstring_view(fileName->Buffer, fileName->Length / sizeof(wchar_t)));
+        key += upper(
+            std::wstring_view(fileName->Buffer, fileName->Length / sizeof(wchar_t)));
       } else {
         key += L"*";
       }
@@ -947,11 +958,12 @@ bool query(HANDLE fileHandle, const std::wstring& dirPath, bool hasSearchPath,
       USVFS_COUNT("listing.kept");
       state->listing = *kept;
     } else {
-      const uint64_t changes   = g_Changes.load();
-      const LONG64 generation  = ush::treeGeneration();
+      const uint64_t changes  = g_Changes.load();
+      const LONG64 generation = ush::treeGeneration();
       USVFS_PHASE(makePhase, "list.make");
-      state->listing = makeListing(fileHandle, dirPath, hasSearchPath,
-                                   fileInformationClass, *layout, fileName, restartScan);
+      state->listing =
+          makeListing(fileHandle, dirPath, hasSearchPath, fileInformationClass, *layout,
+                      fileName, restartScan);
       if (useKept) {
         keep(key, state->listing, changes, generation);
       }
@@ -978,8 +990,8 @@ bool query(HANDLE fileHandle, const std::wstring& dirPath, bool hasSearchPath,
   }
 
   std::lock_guard lock(state->mutex);
-  result                = fill(*state, ioStatusBlock, fileInformation, length,
-                               returnSingleEntry, firstQuery);
+  result = fill(*state, ioStatusBlock, fileInformation, length, returnSingleEntry,
+                firstQuery);
   ioStatusBlock->Status = result;
   return true;
 }

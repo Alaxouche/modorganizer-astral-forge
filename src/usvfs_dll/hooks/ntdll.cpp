@@ -22,8 +22,8 @@
 #include "dirlisting.h"
 #include "file_information_utils.h"
 #include "missing.h"
-#include "shortnames.h"
 #include "sharedids.h"
+#include "shortnames.h"
 
 namespace ulog = usvfs::log;
 namespace ush  = usvfs::shared;
@@ -199,7 +199,8 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
         widePath = longPath.c_str();
       }
     }
-    std::string lookupPath = ush::string_cast<std::string>(widePath, ush::CodePage::UTF8);
+    std::string lookupPath =
+        ush::string_cast<std::string>(widePath, ush::CodePage::UTF8);
     auto node = usvfs::RerouteW::isPlainDrivePath(widePath)
                     ? context->redirectionTable()->findNodeUtf8(lookupPath)
                     : context->redirectionTable()->findNode(lookupPath.c_str());
@@ -312,8 +313,9 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
   return applyReroute(context, callContext, CreateUnicodeString(inAttributes));
 }
 
-// Whether an NT path names a file on a disk, as GetFileType would answer for its handle:
-// a drive, a UNC share or a volume device; not a pipe, a console or another device.
+// Whether an NT path names a file on a disk, as GetFileType would answer for its
+// handle: a drive, a UNC share or a volume device; not a pipe, a console or another
+// device.
 bool isDiskPath(const UnicodeString& path)
 {
   if (path.size() < 3) {
@@ -349,8 +351,8 @@ void trackOpenedFile(HANDLE handle, OpenInfo& info, POBJECT_ATTRIBUTES attribute
   constexpr ACCESS_MASK changing = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA |
                                    FILE_WRITE_ATTRIBUTES | DELETE | GENERIC_WRITE |
                                    GENERIC_ALL | MAXIMUM_ALLOWED;
-  const bool writable = (access & changing) != 0 || disposition != FILE_OPEN ||
-                        (options & FILE_DELETE_ON_CLOSE) != 0;
+  const bool writable  = (access & changing) != 0 || disposition != FILE_OPEN ||
+                         (options & FILE_DELETE_ON_CLOSE) != 0;
   const bool needsPath = info.rerouted || (options & FILE_NON_DIRECTORY_FILE) == 0;
   if (!writable && !needsPath) {
     return;
@@ -494,7 +496,6 @@ NTSTATUS addNtSearchData(HANDLE hdl, PUNICODE_STRING FileName,
   return res;
 }
 
-
 struct Searches
 {
   struct Info
@@ -584,14 +585,19 @@ void gatherVirtualEntries(const UnicodeString& dirName,
 /**
  * @brief insert a virtual entry into the search result
  * @param FileInformation
+ *
  * @param FileInformationClass
  * @param info
- * @param realPath path were the actual file resides
- * @param virtualName virtual file name (without path). will often be the same
+ * @param realPath path were the actual
+ * file resides
+ * @param virtualName virtual file name (without path). will often be
+ * the same
  *        as the name component of realpath
  * @param ReturnSingleEntry
+ *
  * @param dataRead
- * @return true if a virtual result was added, false if the search handle in the
+ * @return true if a virtual result was added, false if the search
+ * handle in the
  *         info object yields no more results
  */
 bool addVirtualSearchResult(PVOID& FileInformation,
@@ -673,10 +679,9 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFile(
     }
     if (dirPath.empty()) {
       // a handle opened without the hooks: nothing virtual can be in it
-      return ::NtQueryDirectoryFile(FileHandle, Event, ApcRoutine, ApcContext,
-                                    IoStatusBlock, FileInformation, Length,
-                                    FileInformationClass, ReturnSingleEntry, FileName,
-                                    RestartScan);
+      return ::NtQueryDirectoryFile(
+          FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FileInformation,
+          Length, FileInformationClass, ReturnSingleEntry, FileName, RestartScan);
     }
     if (Event == nullptr && ApcRoutine == nullptr) {
       NTSTATUS answered = STATUS_SUCCESS;
@@ -1298,8 +1303,10 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     // this may be an attempt to open a directory handle for iterating.
     // If so we need to treat it a little bit differently
     /*    usvfs::FunctionGroupLock lock(usvfs::MutExHookGroup::FILE_ATTRIBUTES);
-        FILE_BASIC_INFORMATION dummy;
-        storePath = FAILED(NtQueryAttributesFile(ObjectAttributes, &dummy));*/
+
+     * FILE_BASIC_INFORMATION dummy;
+        storePath =
+     * FAILED(NtQueryAttributesFile(ObjectAttributes, &dummy));*/
     storePath = true;
   }
 
@@ -1336,7 +1343,8 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     info.rerouted = redir.redirected;
 
     // a path below a folder the disk does not have: the disk would say so
-    if (!redir.redirected && knownBelowMissing(callContext, ObjectAttributes, fullName)) {
+    if (!redir.redirected &&
+        knownBelowMissing(callContext, ObjectAttributes, fullName)) {
       usvfs::stats::noteAnswered();
       usvfs::stats::noteStatus(false, STATUS_OBJECT_PATH_NOT_FOUND);
       return STATUS_OBJECT_PATH_NOT_FOUND;
@@ -1566,8 +1574,8 @@ NTSTATUS WINAPI usvfs::hook_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK Desired
                                          ShareAccess, CreateDisposition, CreateOptions,
                                          EaBuffer, EaLength, info);
   if (res >= 0 && ObjectAttributes && FileHandle) {
-    trackOpenedFile(*FileHandle, info, ObjectAttributes, DesiredAccess, CreateDisposition,
-                    CreateOptions);
+    trackOpenedFile(*FileHandle, info, ObjectAttributes, DesiredAccess,
+                    CreateDisposition, CreateOptions);
   }
   return res;
 }

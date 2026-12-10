@@ -32,9 +32,9 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #else
 #include <boost/config/compiler/gcc.hpp>
 #endif
+#include <atomic>
 #include <boost/predef.h>
 #include <boost/thread.hpp>
-#include <atomic>
 #include <mutex>
 
 // #include <boost/thread/mutex.hpp>
