@@ -14,6 +14,7 @@
 #include "iplugingame.h"
 #include "iuserinterface.h"
 #include "messagedialog.h"
+#include "modinforegular.h"
 #include "modlistsortproxy.h"
 #include "modrepositoryfileinfo.h"
 #include "nexusinterface.h"
@@ -26,17 +27,16 @@
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 #include "shared/util.h"
-#include "modinforegular.h"
 #include "spawn.h"
 #include "syncoverwritedialog.h"
 #include "thread_utils.h"
 #include "virtualfiletree.h"
 #include <ipluginmodpage.h>
 #include <questionboxmemory.h>
+#include <uibase/filesystemutilities.h>
 #include <uibase/game_features/dataarchives.h>
 #include <uibase/game_features/localsavegames.h>
 #include <uibase/game_features/scriptextender.h>
-#include <uibase/filesystemutilities.h>
 #include <uibase/report.h>
 #include <uibase/scopeguard.h>
 #include <uibase/utility.h>
@@ -166,9 +166,9 @@ OrganizerCore::OrganizerCore(Settings& settings)
 // first header read finds them in the system cache.
 void OrganizerCore::startStartupPrefetch()
 {
-  const QString mods      = m_Settings.paths().mods();
-  const QString downloads = m_Settings.paths().downloads();
-  const QString overwrite = m_Settings.paths().overwrite();
+  const QString mods        = m_Settings.paths().mods();
+  const QString downloads   = m_Settings.paths().downloads();
+  const QString overwrite   = m_Settings.paths().overwrite();
   const std::size_t threads = m_Settings.refreshThreadCount();
 
   m_StartupPrefetch = MOShared::startSafeThread([=, this] {
@@ -203,7 +203,8 @@ void OrganizerCore::startStartupPrefetch()
             // the header and the record groups ESP::File looks at come first
             std::vector<char> buffer(64 * 1024);
             DWORD read = 0;
-            ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr);
+            ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read,
+                     nullptr);
             CloseHandle(h);
           }
         },
@@ -1476,9 +1477,9 @@ QString OrganizerCore::pluginListFilesState() const
   // the contents, not the times: bsplugins rewrites lockedorder.txt with the same
   // contents on each of its refreshes
   QString state = m_CurrentProfile->name();
-  for (const QString& path :
-       {m_CurrentProfile->getPluginsFileName(), m_CurrentProfile->getLoadOrderFileName(),
-        m_CurrentProfile->getLockedOrderFileName()}) {
+  for (const QString& path : {m_CurrentProfile->getPluginsFileName(),
+                              m_CurrentProfile->getLoadOrderFileName(),
+                              m_CurrentProfile->getLockedOrderFileName()}) {
     QFile file(path);
     const QByteArray hash =
         file.open(QIODevice::ReadOnly)

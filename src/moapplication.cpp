@@ -210,7 +210,8 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   log::debug("command line: '{}'", QString::fromWCharArray(GetCommandLineW()));
 
 #ifdef MO2_EDITION
-  log::info("starting Mod Organizer version {} " MO2_EDITION " revision {} in {}, usvfs: {}",
+  log::info("starting Mod Organizer version {} " MO2_EDITION
+            " revision {} in {}, usvfs: {}",
 #else
   log::info("starting Mod Organizer version {} revision {} in {}, usvfs: {}",
 #endif

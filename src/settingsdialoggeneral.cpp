@@ -130,8 +130,9 @@ QString windowIconPath(const Settings& settings)
   if (path.isEmpty()) {
     return {};
   }
-  return QDir::isAbsolutePath(path) ? path
-                                    : QDir(settings.paths().base()).absoluteFilePath(path);
+  return QDir::isAbsolutePath(path)
+             ? path
+             : QDir(settings.paths().base()).absoluteFilePath(path);
 }
 
 }  // namespace

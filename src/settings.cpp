@@ -2018,7 +2018,8 @@ void NexusSettings::setEndorsementState(EndorsementState s)
 bool NexusSettings::trackedIntegration() const
 {
   if (!m_TrackedIntegration) {
-    m_TrackedIntegration = get<bool>(m_Settings, "Settings", "tracked_integration", true);
+    m_TrackedIntegration =
+        get<bool>(m_Settings, "Settings", "tracked_integration", true);
   }
   return *m_TrackedIntegration;
 }
@@ -2248,9 +2249,10 @@ bool InterfaceSettings::collapsibleSeparatorsIcons(int column) const
 {
   auto it = m_CollapsibleSeparatorsIcons.find(column);
   if (it == m_CollapsibleSeparatorsIcons.end()) {
-    const bool v = get<bool>(m_Settings, "Settings",
-                             QString("collapsible_separators_icons_%1").arg(column), true);
-    it           = m_CollapsibleSeparatorsIcons.emplace(column, v).first;
+    const bool v =
+        get<bool>(m_Settings, "Settings",
+                  QString("collapsible_separators_icons_%1").arg(column), true);
+    it = m_CollapsibleSeparatorsIcons.emplace(column, v).first;
   }
   return it->second;
 }

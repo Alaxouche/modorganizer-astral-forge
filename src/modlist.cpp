@@ -797,7 +797,7 @@ bool ModList::undoMove()
   QModelIndexList indices;
   for (std::size_t i = 0; i < mods.size(); ++i) {
     const auto& [index, priority] = mods[i];
-    int newPriority = priority;
+    int newPriority               = priority;
     m_Profile->setModPriority(index, newPriority);
     const int now = m_Profile->getModPriority(index);
     if (now != oldPriorities[i]) {

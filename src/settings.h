@@ -22,9 +22,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "envdump.h"
 #include "nexusoauthtokens.h"
+#include <lootcli/lootcli.h>
 #include <map>
 #include <optional>
-#include <lootcli/lootcli.h>
 #include <questionboxmemory.h>
 #include <uibase/filterwidget.h>
 #include <uibase/log.h>

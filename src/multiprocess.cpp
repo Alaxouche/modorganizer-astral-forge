@@ -150,8 +150,8 @@ void MOMultiProcessServer::receiveMessage()
 
       // this is not the UI thread
       QMetaObject::invokeMethod(qApp, [error] {
-        reportError(
-            QObject::tr("failed to receive data from secondary process: %1").arg(error));
+        reportError(QObject::tr("failed to receive data from secondary process: %1")
+                        .arg(error));
       });
 
       socket->disconnectFromServer();

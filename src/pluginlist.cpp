@@ -321,12 +321,11 @@ void PluginList::refresh(const QString& profileName,
 
       const QString fullPath = ToQString(current->getFullPath());
 
-      m_ESPs.emplace_back(filename, forceLoaded, forceEnabled, forceDisabled,
-                          originName, fullPath, hasIni, loadedArchives,
-                          blueprintPluginsAreSupported, blueprintPrefix,
-                          headerOf(fullPath, current->getFileTime(),
-                                   lightPluginsAreSupported, mediumPluginsAreSupported,
-                                   blueprintPluginsAreSupported));
+      m_ESPs.emplace_back(
+          filename, forceLoaded, forceEnabled, forceDisabled, originName, fullPath,
+          hasIni, loadedArchives, blueprintPluginsAreSupported, blueprintPrefix,
+          headerOf(fullPath, current->getFileTime(), lightPluginsAreSupported,
+                   mediumPluginsAreSupported, blueprintPluginsAreSupported));
       m_ESPs.rbegin()->priority = -1;
     } catch (const std::exception& e) {
       reportError(tr("failed to update esp info for file %1 (source id: %2), error: %3")
@@ -2288,9 +2287,10 @@ PluginList::ESPInfo::ESPInfo(const QString& name, bool forceLoaded, bool forceEn
   }
 }
 
-std::optional<PluginList::PluginHeader>
-PluginList::readHeader(const QString& fullPath, bool lightSupported,
-                       bool mediumSupported, bool blueprintSupported)
+std::optional<PluginList::PluginHeader> PluginList::readHeader(const QString& fullPath,
+                                                               bool lightSupported,
+                                                               bool mediumSupported,
+                                                               bool blueprintSupported)
 {
   try {
     ESP::File file(ToWString(fullPath));

@@ -1,20 +1,28 @@
 /*
 Copyright (C) 2015 Sebastian Herbord. All rights reserved.
 
-This file is part of Mod Organizer.
+This file is part of Mod
+ * Organizer.
 
 Mod Organizer is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+it
+ * under the terms of the GNU General Public License as published by
+the Free Software
+ * Foundation, either version 3 of the License, or
+(at your option) any later
+ * version.
 
 Mod Organizer is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 
-You should have received a copy of the GNU General Public License
-along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
+You
+ * should have received a copy of the GNU General Public License
+along with Mod
+ * Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #ifndef USVFSCONNECTOR_H
@@ -31,12 +39,12 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <exception>
 #include <memory>
 #include <string>
-#include <utility>
-#include <vector>
 #include <uibase/executableinfo.h>
 #include <uibase/filemapping.h>
 #include <uibase/log.h>
 #include <usvfs/usvfsparameters.h>
+#include <utility>
+#include <vector>
 
 class LogWorker : public QThread
 {
@@ -104,9 +112,9 @@ private:
   LogWorker m_LogWorker;
   QThread m_WorkerThread;
 
-  // Building the VFS walks every mapped folder and takes seconds with thousands of mods.
-  // What it was built from is kept so the next launch can reuse it: the mapping, and
-  // the write time of every folder walked, which changes when an entry is added,
+  // Building the VFS walks every mapped folder and takes seconds with thousands of
+  // mods. What it was built from is kept so the next launch can reuse it: the mapping,
+  // and the write time of every folder walked, which changes when an entry is added,
   // removed or renamed in it. The overwrite mapping and the ones after it also keep
   // the names in their folders: when they only gained entries, relinking them on top of
   // the tree gives the same result as a new build, since they come last.
@@ -136,8 +144,8 @@ private:
   void forgetLastMapping();
   Reuse howToReuse(const MappingType& mapping);
   // Walks a mapping. With listing, also lists what a directory mapping holds as
-  // usvfsVirtualLinkDirectoryListing takes it, and sets isListed when every folder of it
-  // could be read.
+  // usvfsVirtualLinkDirectoryListing takes it, and sets isListed when every folder of
+  // it could be read.
   static std::vector<MappedFolder> walkMapping(const std::wstring& source,
                                                bool isDirectory, size_t index,
                                                bool keepNames,
@@ -156,8 +164,8 @@ private:
     std::vector<char> isListed;
   };
 
-  // `walked`, if given, waits for each mapping to be walked before linking it, and links
-  // the ones listed from their listing
+  // `walked`, if given, waits for each mapping to be walked before linking it, and
+  // links the ones listed from their listing
   void linkMappings(const MappingType& mapping, size_t from, bool showProgress,
                     WalkResults* walked = nullptr);
   static std::string dumpTree();

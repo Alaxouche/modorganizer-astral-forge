@@ -2785,8 +2785,8 @@ void DownloadManager::finishDownload(DownloadID id)
     const bool unnamed =
         info->m_FileName == "unknown" || info->m_FileName.endsWith("_unknown");
     if (newName.isEmpty() && unnamed) {
-      newName = MOBase::sanitizeFileName(
-          QUrl::fromPercentEncoding(QFileInfo(reply->url().path()).fileName().toUtf8()));
+      newName = MOBase::sanitizeFileName(QUrl::fromPercentEncoding(
+          QFileInfo(reply->url().path()).fileName().toUtf8()));
     }
 
     if (!newName.isEmpty() && (oldName.isEmpty() || unnamed)) {

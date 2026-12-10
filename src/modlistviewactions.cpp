@@ -815,9 +815,9 @@ void ModListViewActions::removeMods(const QModelIndexList& indices) const
             ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt())->name());
         ++i;
       }
-      const auto recycle = askRecycleOrDelete(
-          m_parent, tr("Confirm"),
-          tr("Remove the following mods?<br><ul>%1</ul>").arg(mods));
+      const auto recycle =
+          askRecycleOrDelete(m_parent, tr("Confirm"),
+                             tr("Remove the following mods?<br><ul>%1</ul>").arg(mods));
       if (recycle) {
         // use mod names instead of indexes because those become invalid during the
         // removal
@@ -826,7 +826,7 @@ void ModListViewActions::removeMods(const QModelIndexList& indices) const
               m_core.downloadManager()->dirWatcher().scopedGuard();
           for (QString name : modNames) {
             m_core.modList()->removeRowForce(ModInfo::getIndex(name), QModelIndex(),
-                                           *recycle);
+                                             *recycle);
           }
         }
       }

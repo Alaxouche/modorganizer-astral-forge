@@ -148,8 +148,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSize>
 #include <QSizePolicy>
 #include <QSystemTrayIcon>
-#include <QTime>
 #include <QThread>
+#include <QTime>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
