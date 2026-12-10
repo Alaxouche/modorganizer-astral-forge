@@ -52,14 +52,16 @@ const GroupInfo& groupInfo(int g)
 {
   static const GroupInfo infos[GroupCount] = {
       {QT_TRANSLATE_NOOP("OverwriteTab", "Behavior output"),
-       QT_TRANSLATE_NOOP("OverwriteTab",
-                         "Written by Nemesis, Pandora or FNIS: behavior and animation data"),
+       QT_TRANSLATE_NOOP(
+           "OverwriteTab",
+           "Written by Nemesis, Pandora or FNIS: behavior and animation data"),
        "Behavior Output"},
       {QT_TRANSLATE_NOOP("OverwriteTab", "Logs"),
        QT_TRANSLATE_NOOP("OverwriteTab", "Log files: usually safe to delete"), "Logs"},
       {QT_TRANSLATE_NOOP("OverwriteTab", "Generated plugins"),
-       QT_TRANSLATE_NOOP("OverwriteTab",
-                         "Plugins written by tools (Synthesis, Bashed Patch, xEdit scripts)"),
+       QT_TRANSLATE_NOOP(
+           "OverwriteTab",
+           "Plugins written by tools (Synthesis, Bashed Patch, xEdit scripts)"),
        "Generated Plugins"},
       {QT_TRANSLATE_NOOP("OverwriteTab", "MCM settings"),
        QT_TRANSLATE_NOOP("OverwriteTab", "Settings saved by MCM Helper menus"),
@@ -144,7 +146,8 @@ std::vector<OverwriteTab::File> scan(const QString& root)
 
 QString sizeText(qint64 size)
 {
-  return QLocale::system().formattedDataSize(size, 1, QLocale::DataSizeTraditionalFormat);
+  return QLocale::system().formattedDataSize(size, 1,
+                                             QLocale::DataSizeTraditionalFormat);
 }
 
 constexpr int GroupRole = Qt::UserRole;      // on group rows: the group
@@ -188,11 +191,11 @@ OverwriteTab::OverwriteTab(OrganizerCore& core, QWidget* parent)
   m_list->setColumnWidth(2, fm.horizontalAdvance("0000,0 Mo") + 20);
   layout->addWidget(m_list, 1);
 
-  auto* bottom   = new QHBoxLayout;
-  m_moveButton   = new QPushButton(tr("Move to New Mod..."));
-  m_moveButton->setToolTip(
-      tr("Move the selected group or files into a new mod, enabled at the end of the mod "
-         "list: it keeps the priority Overwrite had"));
+  auto* bottom = new QHBoxLayout;
+  m_moveButton = new QPushButton(tr("Move to New Mod..."));
+  m_moveButton->setToolTip(tr(
+      "Move the selected group or files into a new mod, enabled at the end of the mod "
+      "list: it keeps the priority Overwrite had"));
   m_deleteButton = new QPushButton(tr("Delete..."));
   m_deleteButton->setToolTip(tr("Move the selected group or files to the Recycle Bin"));
   bottom->addWidget(m_moveButton);
@@ -373,10 +376,12 @@ void OverwriteTab::moveToNewMod()
   bool ok             = false;
   const QString given = QInputDialog::getText(
       this, tr("Move to New Mod"),
-      tr("%n file(s) of Overwrite are moved into a new mod, enabled at the end of the mod "
+      tr("%n file(s) of Overwrite are moved into a new mod, enabled at the end of the "
+         "mod "
          "list.\nName of the mod:",
          "", static_cast<int>(files.size())),
-      QLineEdit::Normal, group >= 0 ? QString(groupInfo(group).modName) : QString(), &ok);
+      QLineEdit::Normal, group >= 0 ? QString(groupInfo(group).modName) : QString(),
+      &ok);
   if (!ok) {
     return;
   }
@@ -447,9 +452,10 @@ void OverwriteTab::moveToNewMod()
   m_core.refresh();
 
   if (!failed.isEmpty()) {
-    QMessageBox box(QMessageBox::Warning, tr("Move to New Mod"),
-                    tr("%n file(s) could not be moved.", "", static_cast<int>(failed.size())),
-                    QMessageBox::Ok, this);
+    QMessageBox box(
+        QMessageBox::Warning, tr("Move to New Mod"),
+        tr("%n file(s) could not be moved.", "", static_cast<int>(failed.size())),
+        QMessageBox::Ok, this);
     box.setDetailedText(failed.join('\n'));
     box.exec();
   }

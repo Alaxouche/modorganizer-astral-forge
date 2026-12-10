@@ -17,11 +17,11 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "atomicwritefile.h"
 #include "mainwindow.h"
+#include "atomicwritefile.h"
 #include "maintabs.h"
-#include "skselogstab.h"
 #include "overwritetab.h"
+#include "skselogstab.h"
 #include "updatestab.h"
 #if __has_include("buildinfo.h")
 #include "buildinfo.h"
@@ -152,8 +152,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QShortcut>
 #include <QSize>
 #include <QSizePolicy>
-#include <QTime>
 #include <QThread>
+#include <QTime>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -375,9 +375,10 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   });
   m_OverwriteTab = new OverwriteTab(m_OrganizerCore, ui->tabWidget);
   ui->tabWidget->addTab(m_OverwriteTab, tr("Overwrite"));
-  connect(m_OverwriteTab, &OverwriteTab::showInModList, this, [this](const QString& name) {
-    ui->modList->selectMod(name);
-  });
+  connect(m_OverwriteTab, &OverwriteTab::showInModList, this,
+          [this](const QString& name) {
+            ui->modList->selectMod(name);
+          });
 
   m_MainTabs = new MainTabs(ui->tabWidget, settings);
   m_MainTabs->apply();
@@ -2612,9 +2613,9 @@ void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName
 }
 
 // A mod removed or replaced releases the archives it was installed from: all of them
-// when it was installed again with merge (mergedInstallationFiles), and for a mod merged
-// before that list existed, the downloads of the Nexus files it was installed from. An
-// archive another mod was also installed from stays installed.
+// when it was installed again with merge (mergedInstallationFiles), and for a mod
+// merged before that list existed, the downloads of the Nexus files it was installed
+// from. An archive another mod was also installed from stays installed.
 void MainWindow::modRemoved(const QString& modName, const QStringList& fileNames,
                             const ModInfo::NexusFileList& nexusFiles)
 {
@@ -2696,7 +2697,8 @@ void MainWindow::refreshProfile_activated()
 void MainWindow::saveArchiveList()
 {
   if (m_OrganizerCore.isArchivesInit()) {
-    AtomicWriteFile archiveFile(m_OrganizerCore.currentProfile()->getArchivesFileName());
+    AtomicWriteFile archiveFile(
+        m_OrganizerCore.currentProfile()->getArchivesFileName());
     for (int i = 0; i < ui->bsaList->topLevelItemCount(); ++i) {
       QTreeWidgetItem* tlItem = ui->bsaList->topLevelItem(i);
       for (int j = 0; j < tlItem->childCount(); ++j) {
@@ -2859,12 +2861,12 @@ void MainWindow::on_actionSettings_triggered()
   QString oldManagedGameDirectory(settings.game().directory().value_or(""));
   bool oldDisplayForeign(settings.interface().displayForeign());
   bool oldArchiveParsing(settings.archiveParsing());
-  bool proxy                    = settings.network().useProxy();
-  DownloadManager* dlManager    = m_OrganizerCore.downloadManager();
-  const bool oldCheckForUpdates = settings.checkForUpdates();
-  const int oldMaxDumps         = settings.diagnostics().maxCoreDumps();
-  const bool oldBugChecks       = settings.nexus().bugChecks();
-  const bool oldIgnorePointless = settings.interface().ignorePointlessConflicts();
+  bool proxy                     = settings.network().useProxy();
+  DownloadManager* dlManager     = m_OrganizerCore.downloadManager();
+  const bool oldCheckForUpdates  = settings.checkForUpdates();
+  const int oldMaxDumps          = settings.diagnostics().maxCoreDumps();
+  const bool oldBugChecks        = settings.nexus().bugChecks();
+  const bool oldIgnorePointless  = settings.interface().ignorePointlessConflicts();
   const QStringList oldPointless = settings.interface().pointlessPatterns();
 
   SettingsDialog dialog(&m_PluginContainer, settings, this);
@@ -2902,7 +2904,8 @@ void MainWindow::on_actionSettings_triggered()
 
   // conflicts counted again without or with the files no game reads
   if (settings.interface().ignorePointlessConflicts() != oldIgnorePointless ||
-      (oldIgnorePointless && settings.interface().pointlessPatterns() != oldPointless)) {
+      (oldIgnorePointless &&
+       settings.interface().pointlessPatterns() != oldPointless)) {
     for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
       ModInfo::getByIndex(i)->clearCaches();
     }

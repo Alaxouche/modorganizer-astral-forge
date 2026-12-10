@@ -58,60 +58,60 @@ QStringList defaultPatterns()
 namespace
 {
 
-// "a{b,c}d" -> "abd", "acd"; nested braces are not supported
-QStringList expandBraces(const QString& pattern)
-{
-  const auto open = pattern.indexOf('{');
-  if (open < 0) {
-    return {pattern};
-  }
-  const auto close = pattern.indexOf('}', open);
-  if (close < 0) {
-    return {pattern};
-  }
-
-  const QString head = pattern.left(open);
-  const QString tail = pattern.mid(close + 1);
-  QStringList out;
-  for (const QString& choice :
-       pattern.mid(open + 1, close - open - 1).split(',', Qt::KeepEmptyParts)) {
-    for (const QString& rest : expandBraces(tail)) {
-      out.append(head + choice + rest);
+  // "a{b,c}d" -> "abd", "acd"; nested braces are not supported
+  QStringList expandBraces(const QString& pattern)
+  {
+    const auto open = pattern.indexOf('{');
+    if (open < 0) {
+      return {pattern};
     }
-  }
-  return out;
-}
-
-QString wildcardToRegex(const QString& wildcard)
-{
-  QString re;
-  for (const QChar c : wildcard) {
-    if (c == '*') {
-      re += ".*";
-    } else if (c == '?') {
-      re += '.';
-    } else {
-      re += QRegularExpression::escape(QString(c));
+    const auto close = pattern.indexOf('}', open);
+    if (close < 0) {
+      return {pattern};
     }
-  }
-  return re;
-}
 
-QRegularExpression build(const QStringList& alternatives)
-{
-  if (alternatives.isEmpty()) {
-    return {};
+    const QString head = pattern.left(open);
+    const QString tail = pattern.mid(close + 1);
+    QStringList out;
+    for (const QString& choice :
+         pattern.mid(open + 1, close - open - 1).split(',', Qt::KeepEmptyParts)) {
+      for (const QString& rest : expandBraces(tail)) {
+        out.append(head + choice + rest);
+      }
+    }
+    return out;
   }
-  QRegularExpression re("^(?:" + alternatives.join('|') + ")$",
-                        QRegularExpression::CaseInsensitiveOption);
-  re.optimize();
-  return re;
-}
 
-bool matches(const QRegularExpression& re, QStringView s)
-{
-  return !re.pattern().isEmpty() && re.isValid() && re.matchView(s).hasMatch();
-}
+  QString wildcardToRegex(const QString& wildcard)
+  {
+    QString re;
+    for (const QChar c : wildcard) {
+      if (c == '*') {
+        re += ".*";
+      } else if (c == '?') {
+        re += '.';
+      } else {
+        re += QRegularExpression::escape(QString(c));
+      }
+    }
+    return re;
+  }
+
+  QRegularExpression build(const QStringList& alternatives)
+  {
+    if (alternatives.isEmpty()) {
+      return {};
+    }
+    QRegularExpression re("^(?:" + alternatives.join('|') + ")$",
+                          QRegularExpression::CaseInsensitiveOption);
+    re.optimize();
+    return re;
+  }
+
+  bool matches(const QRegularExpression& re, QStringView s)
+  {
+    return !re.pattern().isEmpty() && re.isValid() && re.matchView(s).hasMatch();
+  }
 
 }  // namespace
 
@@ -215,50 +215,50 @@ const Matcher& current(const QStringList& patterns)
 namespace
 {
 
-// files of the tree, below the given entry
-std::size_t countFiles(const std::shared_ptr<const IFileTree>& tree)
-{
-  std::size_t n = 0;
-  for (const auto& e : *tree) {
-    n += e->isDir() ? countFiles(e->astree()) : 1;
+  // files of the tree, below the given entry
+  std::size_t countFiles(const std::shared_ptr<const IFileTree>& tree)
+  {
+    std::size_t n = 0;
+    for (const auto& e : *tree) {
+      n += e->isDir() ? countFiles(e->astree()) : 1;
+    }
+    return n;
   }
-  return n;
-}
 
-// collects the entries to remove; returns the files that stay
-std::size_t collect(const std::shared_ptr<IFileTree>& root,
-                    const std::shared_ptr<IFileTree>& tree, const Matcher& m,
-                    std::vector<std::shared_ptr<FileTreeEntry>>& out)
-{
-  std::size_t kept = 0;
-  for (const auto& e : *tree) {
-    if (e->isDir()) {
-      if (tree == root && m.matchesRootFolder(e->name())) {
+  // collects the entries to remove; returns the files that stay
+  std::size_t collect(const std::shared_ptr<IFileTree>& root,
+                      const std::shared_ptr<IFileTree>& tree, const Matcher& m,
+                      std::vector<std::shared_ptr<FileTreeEntry>>& out)
+  {
+    std::size_t kept = 0;
+    for (const auto& e : *tree) {
+      if (e->isDir()) {
+        if (tree == root && m.matchesRootFolder(e->name())) {
+          out.push_back(e);
+        } else {
+          kept += collect(root, e->astree(), m, out);
+        }
+      } else if (m.matchesFile(e->pathFrom(root, "/"))) {
         out.push_back(e);
       } else {
-        kept += collect(root, e->astree(), m, out);
+        ++kept;
       }
-    } else if (m.matchesFile(e->pathFrom(root, "/"))) {
-      out.push_back(e);
-    } else {
-      ++kept;
     }
+    return kept;
   }
-  return kept;
-}
 
-// removes the folders left without anything in them
-void removeEmpty(const std::shared_ptr<IFileTree>& tree,
-                 const std::set<const IFileTree*>& touched)
-{
-  tree->removeIf([&](const std::shared_ptr<FileTreeEntry>& e) {
-    if (!e->isDir()) {
-      return false;
-    }
-    removeEmpty(e->astree(), touched);
-    return e->astree()->empty() && touched.contains(e->astree().get());
-  });
-}
+  // removes the folders left without anything in them
+  void removeEmpty(const std::shared_ptr<IFileTree>& tree,
+                   const std::set<const IFileTree*>& touched)
+  {
+    tree->removeIf([&](const std::shared_ptr<FileTreeEntry>& e) {
+      if (!e->isDir()) {
+        return false;
+      }
+      removeEmpty(e->astree(), touched);
+      return e->astree()->empty() && touched.contains(e->astree().get());
+    });
+  }
 
 }  // namespace
 

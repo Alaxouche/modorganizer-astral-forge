@@ -11,9 +11,9 @@
 // returns true for the Recycle Bin, false for a permanent deletion and nothing when
 // the user cancels; the Recycle Bin is the default button, Escape cancels
 //
-inline std::optional<bool> askRecycleOrDelete(QWidget* parent, const QString& title,
-                                              const QString& text,
-                                              QMessageBox::Icon icon = QMessageBox::Question)
+inline std::optional<bool>
+askRecycleOrDelete(QWidget* parent, const QString& title, const QString& text,
+                   QMessageBox::Icon icon = QMessageBox::Question)
 {
   QMessageBox box(icon, title, text, QMessageBox::NoButton, parent);
   QPushButton* recycle =

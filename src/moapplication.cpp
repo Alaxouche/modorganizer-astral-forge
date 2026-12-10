@@ -39,7 +39,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "tutorialmanager.h"
 #include <QCommandLinkButton>
 #include <QDebug>
-#include <atomic>
 #include <QFile>
 #include <QPainter>
 #include <QProxyStyle>
@@ -47,6 +46,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStringList>
 #include <QStyleFactory>
 #include <QStyleOption>
+#include <atomic>
 #include <iplugingame.h>
 #include <log.h>
 #include <report.h>
@@ -141,11 +141,11 @@ namespace
     const QPalette& palette = w->palette();
     const QColor back       = palette.color(QPalette::Active, QPalette::Window);
     const QColor text       = palette.color(QPalette::Active, QPalette::WindowText);
-    // the window handle is part of the key: Qt replaces the native window of a top-level
-    // widget when a child first needs another surface type (QtWebEngine, OpenGL), and
-    // the new window starts with the default title bar
-    const QString applied = back.name() + text.name() + QString::number(
-                                                            reinterpret_cast<quintptr>(hwnd), 16);
+    // the window handle is part of the key: Qt replaces the native window of a
+    // top-level widget when a child first needs another surface type (QtWebEngine,
+    // OpenGL), and the new window starts with the default title bar
+    const QString applied = back.name() + text.name() +
+                            QString::number(reinterpret_cast<quintptr>(hwnd), 16);
     if (w->property(titleBarProperty).toString() == applied) {
       return;
     }
@@ -230,24 +230,26 @@ public:
   ProxyStyle(QStyle* baseStyle = 0) : QProxyStyle(baseStyle) {}
 
   // QCommandLinkButton draws its title and description through this. Under the
-  // windowsvista style its palette holds a dark blue for the active state and a blue for
-  // hovering, set when the style polished it, and the color it passes fades towards the
-  // one wanted at each repaint. Its inactive colors are still the theme's: when the
+  // windowsvista style its palette holds a dark blue for the active state and a blue
+  // for hovering, set when the style polished it, and the color it passes fades towards
+  // the one wanted at each repaint. Its inactive colors are still the theme's: when the
   // theme's button text is lighter than the button, the text is drawn in that color.
-  void drawItemText(QPainter* painter, const QRect& rect, int flags, const QPalette& pal,
-                    bool enabled, const QString& text,
+  void drawItemText(QPainter* painter, const QRect& rect, int flags,
+                    const QPalette& pal, bool enabled, const QString& text,
                     QPalette::ColorRole textRole) const override
   {
     if (enabled && textRole == QPalette::ButtonText && painter != nullptr &&
         themefixes::commandLinks()) {
-      if (const auto* button = dynamic_cast<const QCommandLinkButton*>(painter->device())) {
+      if (const auto* button =
+              dynamic_cast<const QCommandLinkButton*>(painter->device())) {
         const QPalette& own = button->palette();
         const QColor themed = own.color(QPalette::Inactive, QPalette::ButtonText);
         const QColor back   = own.color(QPalette::Inactive, QPalette::Button);
         if (themed.lightness() > back.lightness()) {
           QPalette fixed(pal);
           fixed.setColor(QPalette::ButtonText, themed);
-          QProxyStyle::drawItemText(painter, rect, flags, fixed, enabled, text, textRole);
+          QProxyStyle::drawItemText(painter, rect, flags, fixed, enabled, text,
+                                    textRole);
           return;
         }
       }
@@ -400,7 +402,8 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   log::debug("command line: '{}'", QString::fromWCharArray(GetCommandLineW()));
 
 #ifdef MO2_EDITION
-  log::info("starting Mod Organizer version {} " MO2_EDITION " revision {} in {}, usvfs: {}",
+  log::info("starting Mod Organizer version {} " MO2_EDITION
+            " revision {} in {}, usvfs: {}",
 #else
   log::info("starting Mod Organizer version {} revision {} in {}, usvfs: {}",
 #endif

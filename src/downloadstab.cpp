@@ -2,21 +2,21 @@
 #include "downloadlist.h"
 #include "downloadlistview.h"
 #include "modinfo.h"
+#include "modlistview.h"
 #include "organizercore.h"
 #include "ui_mainwindow.h"
-#include "modlistview.h"
 #include "unuseddownloads.h"
 #include <QApplication>
 #include <QButtonGroup>
+#include <QDir>
 #include <QHBoxLayout>
-#include <QSet>
-#include <QPushButton>
 #include <QLabel>
 #include <QLocale>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QTimer>
-#include <QDir>
-#include <QProgressDialog>
 #include <archive.h>
 #include <atomic>
 #include <iplugingame.h>
@@ -123,7 +123,7 @@ DownloadsTab::DownloadsTab(OrganizerCore& core, Ui::MainWindow* mwui)
 
   // status buttons with their counts, beside the refresh button, and the size of the
   // downloads listed on the right; plain buttons, drawn by the theme
-  auto* chips = new QWidget;
+  auto* chips       = new QWidget;
   auto* chipsLayout = new QHBoxLayout(chips);
   chipsLayout->setContentsMargins(0, 0, 0, 0);
   m_status = new QButtonGroup(this);
@@ -134,8 +134,9 @@ DownloadsTab::DownloadsTab(OrganizerCore& core, Ui::MainWindow* mwui)
       {StatusInstalled, tr("Installed")},
       {StatusUninstalled, tr("Installed once, then removed")},
       {StatusUnfinished, tr("Downloading, paused or failed")},
-      {StatusOld, tr("Older files of a mod whose newer file is also downloaded (same Nexus "
-                     "mod and file name, lower file id): usually safe to hide or delete")}};
+      {StatusOld,
+       tr("Older files of a mod whose newer file is also downloaded (same Nexus "
+          "mod and file name, lower file id): usually safe to hide or delete")}};
   for (const auto& [id, tip] : tips) {
     auto* b = new QPushButton;
     b->setCheckable(true);
@@ -311,7 +312,7 @@ void DownloadsTab::updateSummary()
   counts[StatusOld] = static_cast<int>(old.size());
   static_cast<DownloadStatusProxy*>(m_statusProxy)->setOld(std::move(old));
 
-  const QString labels[] = {tr("All"),         tr("To install"), tr("Installed"),
+  const QString labels[] = {tr("All"),         tr("To install"),  tr("Installed"),
                             tr("Uninstalled"), tr("In progress"), tr("Old versions")};
   for (int s = StatusAll; s <= StatusOld; ++s) {
     if (auto* b = m_status->button(s)) {
@@ -396,7 +397,8 @@ void DownloadsTab::markUnusedDownloads()
     const auto installed = mod->installedFiles();
     usedNexusFiles.insert(installed.begin(), installed.end());
     if (!mod->isSeparator() && !mod->isForeign() && !mod->isBackup()) {
-      modFolders.push_back(QDir::toNativeSeparators(mod->absolutePath()).toStdWString());
+      modFolders.push_back(
+          QDir::toNativeSeparators(mod->absolutePath()).toStdWString());
     }
   }
 
@@ -434,7 +436,8 @@ void DownloadsTab::markUnusedDownloads()
   }
 
   // the folders walked and the archives read on another thread
-  const std::wstring folder = QDir::toNativeSeparators(downloads.getOutputDirectory()).toStdWString();
+  const std::wstring folder =
+      QDir::toNativeSeparators(downloads.getOutputDirectory()).toStdWString();
   std::atomic<size_t> done{0};
   std::atomic<bool> cancelled{false};
   std::atomic<bool> finished{false};
@@ -448,9 +451,10 @@ void DownloadsTab::markUnusedDownloads()
       if (cancelled) {
         break;
       }
-      const auto inUse = archive->isValid()
-                             ? unuseddownloads::archiveInUse(*archive, folder + L"\\" + name, files)
-                             : std::nullopt;
+      const auto inUse =
+          archive->isValid()
+              ? unuseddownloads::archiveInUse(*archive, folder + L"\\" + name, files)
+              : std::nullopt;
       if (!inUse) {
         ++unreadable;
       } else if (!*inUse) {
@@ -461,9 +465,9 @@ void DownloadsTab::markUnusedDownloads()
     finished = true;
   });
 
-  QProgressDialog progress(tr("Looking for the files of %1 downloads in the mods...")
-                               .arg(candidates.size()),
-                           tr("Cancel"), 0, static_cast<int>(candidates.size()), ui.list);
+  QProgressDialog progress(
+      tr("Looking for the files of %1 downloads in the mods...").arg(candidates.size()),
+      tr("Cancel"), 0, static_cast<int>(candidates.size()), ui.list);
   progress.setWindowModality(Qt::WindowModal);
   progress.setMinimumDuration(0);
   while (!finished) {
@@ -482,11 +486,11 @@ void DownloadsTab::markUnusedDownloads()
   }
 
   if (unused.empty()) {
-    QMessageBox::information(
-        ui.list, tr("Unused downloads"),
-        tr("%1 downloads marked installed are named by no mod, but files of each of them "
-           "are installed: they are left as they are.")
-            .arg(candidates.size()));
+    QMessageBox::information(ui.list, tr("Unused downloads"),
+                             tr("%1 downloads marked installed are named by no mod, "
+                                "but files of each of them "
+                                "are installed: they are left as they are.")
+                                 .arg(candidates.size()));
     return;
   }
 
@@ -497,7 +501,7 @@ void DownloadsTab::markUnusedDownloads()
   names.sort(Qt::CaseInsensitive);
 
   constexpr int shown = 15;
-  QStringList lines = names.mid(0, shown);
+  QStringList lines   = names.mid(0, shown);
   if (names.size() > shown) {
     lines.append(tr("... and %1 more").arg(names.size() - shown));
   }

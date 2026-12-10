@@ -8,7 +8,8 @@
 
 /**
  * receives the messages of ephemeral processes on its own thread, so they are not
- * lost while the UI thread is busy for longer than the time a sender waits
+
+ * * lost while the UI thread is busy for longer than the time a sender waits
  **/
 class MOMultiProcessServer : public QObject
 {
@@ -33,8 +34,10 @@ private:
 
 /**
  * used to ensure only a single process of Mod Organizer is started and to
- * allow ephemeral processes to send messages to the primary (visible) one.
- * This way, other processes can start a download in the primary one
+ * allow
+ * ephemeral processes to send messages to the primary (visible) one.
+ * This way, other
+ * processes can start a download in the primary one
  **/
 class MOMultiProcess : public QObject
 {
@@ -48,7 +51,8 @@ public:
 
   /**
    * @return true if this process's job is to forward data to the primary
-   *              process through shared memory
+   *
+   * process through shared memory
    **/
   bool ephemeral() const { return m_Ephemeral; }
 
@@ -58,7 +62,8 @@ public:
   bool secondary() const { return !m_Ephemeral && !m_OwnsSM; }
 
   /**
-   * send a message to the primary process. This can be used to transmit download urls
+   * send a message to the primary process. This can be used to transmit download
+   * urls
    *
    * @param message message to send
    **/
@@ -66,8 +71,10 @@ public:
 
   /**
    * a short id of this installation (the folder of ModOrganizer.exe), so
-   * Mod Organizers installed in different folders, such as one per game, do
-   * not share the primary process key nor the VFS instance name
+   * Mod
+   * Organizers installed in different folders, such as one per game, do
+   * not share
+   * the primary process key nor the VFS instance name
    **/
   static QString installationId();
 
@@ -75,6 +82,7 @@ signals:
 
   /**
    * @brief emitted when an ephemeral process has sent a message (to us)
+   *
    *
    * @param message the message we received
    **/

@@ -25,10 +25,11 @@ constexpr int batchSize = 80;
 // a mod Nexus gave nothing for is asked again after this long
 constexpr qint64 retryAfterDays = 30;
 
-const char* authorsQuery = "query($ids:[CompositeDomainWithIdInput!]!,$count:Int){"
-                    " legacyModsByDomain(ids:$ids, count:$count){"
-                    " nodes{ modId game{ domainName } author uploader{ name memberId } }"
-                    " } }";
+const char* authorsQuery =
+    "query($ids:[CompositeDomainWithIdInput!]!,$count:Int){"
+    " legacyModsByDomain(ids:$ids, count:$count){"
+    " nodes{ modId game{ domainName } author uploader{ name memberId } }"
+    " } }";
 }  // namespace
 
 NexusAuthors::NexusAuthors(OrganizerCore& core) : m_Core(core)

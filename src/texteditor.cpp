@@ -100,7 +100,7 @@ bool TextEditor::load(const QString& filename)
   m_filename = filename;
 
   const QString s = MOBase::readFileText(filename, &m_encoding);
-  m_needsBOM     = fileHasBOM(filename);
+  m_needsBOM      = fileHasBOM(filename);
 
   setPlainText(s);
   document()->setModified(false);

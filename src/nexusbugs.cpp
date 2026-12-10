@@ -25,8 +25,8 @@ constexpr qint64 staleDays    = 7;
 constexpr int idleRelease     = 60 * 1000;
 constexpr int recheckEvery    = 60 * 60 * 1000;
 
-// the lightest page of Nexus that passes Cloudflare's check for the site: about half the
-// time of a mod page
+// the lightest page of Nexus that passes Cloudflare's check for the site: about half
+// the time of a mod page
 const char* const warmUpUrl = "https://www.nexusmods.com/robots.txt";
 
 // once the page of Nexus is there, past Cloudflare's check
@@ -35,9 +35,9 @@ const QString readyScript =
     " document.readyState === 'complete' &&"
     " !document.title.startsWith('Just a moment') ? 'ok' : null)()";
 
-// counts the open reports of a mod from the lists of its Bugs tab and puts the answer in
-// window.__mo2bugs: the count, "-" when bug reports are off, "none" when Nexus has no
-// such mod, "challenge" when Cloudflare asks again, "error: ..." otherwise
+// counts the open reports of a mod from the lists of its Bugs tab and puts the answer
+// in window.__mo2bugs: the count, "-" when bug reports are off, "none" when Nexus has
+// no such mod, "challenge" when Cloudflare asks again, "error: ..." otherwise
 const QString countScript = QString::fromUtf8(R"js(
 window.__mo2bugs = null;
 (async () => {
@@ -360,8 +360,9 @@ void NexusBugs::failed(const QString& why, bool retry, bool counts)
   log::warn("could not read the bug reports of '{}' on Nexus: {}", m_Current.modName,
             why);
   if (counts && ++m_Failures >= 3) {
-    log::warn("reading bug reports on Nexus failed 3 times in a row, it stops until MO2 "
-              "starts again");
+    log::warn(
+        "reading bug reports on Nexus failed 3 times in a row, it stops until MO2 "
+        "starts again");
     m_Stopped = true;
     m_Asked.clear();
     m_Background.clear();

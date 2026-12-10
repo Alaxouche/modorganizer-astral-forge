@@ -93,7 +93,7 @@ void PluginListView::updatePluginCount()
 
   int activeCount = activeMasterCount + activeMediumMasterCount +
                     activeLightMasterCount + activeRegularCount;
-  int totalCount = masterCount + mediumMasterCount + lightMasterCount + regularCount;
+  int totalCount  = masterCount + mediumMasterCount + lightMasterCount + regularCount;
 
   ui.counter->display(activeVisibleCount);
   ui.counter->setToolTip(

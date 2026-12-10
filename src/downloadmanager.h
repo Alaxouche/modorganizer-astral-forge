@@ -441,7 +441,8 @@ public:
    * @brief the archives of the downloads folder, hidden ones included, whose .meta says
    *  installed and names one of these Nexus files (mod id, file id)
    **/
-  QStringList installedArchivesOf(const std::set<std::pair<int, int>>& nexusFiles) const;
+  QStringList
+  installedArchivesOf(const std::set<std::pair<int, int>>& nexusFiles) const;
 
   struct InstalledArchive
   {
@@ -451,8 +452,8 @@ public:
   };
 
   /**
-   * @brief every archive of the downloads folder, hidden ones included, whose .meta says
-   *  installed and not uninstalled
+   * @brief every archive of the downloads folder, hidden ones included, whose .meta
+   * says installed and not uninstalled
    **/
   std::vector<InstalledArchive> installedArchives() const;
 

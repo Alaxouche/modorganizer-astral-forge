@@ -210,8 +210,8 @@ public:
 private:
   // the lower case names are held by m_Files only; m_FilesLookup refers to its
   // keys (a map node does not move), so it must lose an entry before m_Files
-  using FilesMap    = std::map<std::wstring, FileIndex>;
-  using FilesLookup = std::unordered_map<std::wstring_view, FileIndex>;
+  using FilesMap             = std::map<std::wstring, FileIndex>;
+  using FilesLookup          = std::unordered_map<std::wstring_view, FileIndex>;
   using SubDirectoriesLookup = std::unordered_map<std::wstring, DirectoryEntry*>;
 
   boost::shared_ptr<FileRegister> m_FileRegister;

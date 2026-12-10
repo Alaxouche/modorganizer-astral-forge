@@ -1,20 +1,28 @@
 /*
 Copyright (C) 2012 Sebastian Herbord. All rights reserved.
 
-This file is part of Mod Organizer.
+This file is part of Mod
+ * Organizer.
 
 Mod Organizer is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+it
+ * under the terms of the GNU General Public License as published by
+the Free Software
+ * Foundation, either version 3 of the License, or
+(at your option) any later
+ * version.
 
 Mod Organizer is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 
-You should have received a copy of the GNU General Public License
-along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
+You
+ * should have received a copy of the GNU General Public License
+along with Mod
+ * Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #ifndef MODLIST_H
@@ -49,8 +57,10 @@ class ModListDropInfo;
 
 /**
  * Model presenting an overview of the installed mod
- * This is used in a view in the main window of MO. It combines general information
- *about the mods from ModInfo with status information from the Profile
+ * This is used in a view in
+ * the main window of MO. It combines general information
+ *about the mods from ModInfo
+ * with status information from the Profile
  **/
 class ModList : public QAbstractItemModel
 {
@@ -107,9 +117,10 @@ public:
 public:
   /**
    * @brief constructor
-   * @todo ensure this view works without a profile set, otherwise there are
+   * @todo ensure this view works without a profile set,
+   * otherwise there are
    *intransparent dependencies on the initialisation order
-   **/
+ **/
   ModList(PluginContainer* pluginContainer, OrganizerCore* parent);
 
   ~ModList();
@@ -117,20 +128,24 @@ public:
   /**
    * @brief set the profile used for status information
    *
-   * @param profile the profile to use
+   * @param profile
+   * the profile to use
    **/
   void setProfile(Profile* profile);
 
   /**
    * @brief retrieve the current sorting mode
-   * @note this is used to store the sorting mode between sessions
-   * @return current sorting mode, encoded to be compatible to previous versions
+   * @note this is used to store the
+   * sorting mode between sessions
+   * @return current sorting mode, encoded to be
+   * compatible to previous versions
    **/
   int getCurrentSortingMode() const;
 
   /**
    * @brief remove the specified mod without asking for confirmation
-   * @param row the row to remove
+   * @param
+   * row the row to remove
    */
   void removeRowForce(int row, const QModelIndex& parent, bool recycle = true);
 
@@ -165,8 +180,10 @@ public:
 
 public:
   /**
-   * @brief Notify the mod list that the given mod has been installed. This is used
+   * @brief Notify the mod list that the given mod has been installed. This is
+   * used
    * to notify the plugin that registered through onModInstalled().
+   *
    *
    * @param mod The installed mod.
    */
@@ -174,17 +191,22 @@ public:
 
   /**
    * @brief Notify the mod list that a mod has been removed. This is used
-   * to notify the plugin that registered through onModRemoved().
+   * to
+   * notify the plugin that registered through onModRemoved().
    *
-   * @param modName Name of the removed mod.
+   * @param modName
+   * Name of the removed mod.
    */
   void notifyModRemoved(QString const& modName) const;
 
   /**
-   * @brief Notify the mod list that the state of the specified mods has changed. This
-   * is used to notify the plugin that registered through onModStateChanged().
+   * @brief Notify the mod list that the state of the specified mods has changed.
+   * This
+   * is used to notify the plugin that registered through
+   * onModStateChanged().
    *
    * @param modIndices Indices of the mods that changed.
+
    */
   void notifyModStateChanged(QList<unsigned int> modIndices) const;
 
@@ -295,7 +317,8 @@ signals:
   /**
    * @brief emitted when the model wants a text to be displayed by the UI
    *
-   * @param message the message to display
+
+   * * @param message the message to display
    **/
   void showMessage(const QString& message);
 
@@ -306,41 +329,53 @@ signals:
 
   /**
    * @brief emitted to remove a file origin
-   * @param name name of the orign to remove
+   * @param name name of the orign to
+   * remove
    */
   void removeOrigin(const QString& name);
 
   /**
    * @brief emitted after a mod has been renamed
-   * This signal MUST be used to fix the mod names in profiles (except the active one)
-   * and to invalidate/refresh other structures that may have become invalid with the
+   * This signal MUST be used to
+   * fix the mod names in profiles (except the active one)
+   * and to
+   * invalidate/refresh other structures that may have become invalid with the
+   *
    * rename
    *
    * @param oldName the old name of the mod
-   * @param newName new name of the mod
+   * @param newName new
+   * name of the mod
    */
   void modRenamed(const QString& oldName, const QString& newName);
 
   /**
    * @brief emitted after a mod has been uninstalled
-   * @param modName name of the mod
-   * @param fileNames the archives the mod was installed from, merged ones included
-   * @param nexusFiles the Nexus files (mod id, file id) installed into it
+   * @param modName name of
+   * the mod
+   * @param fileNames the archives the mod was installed from, merged ones
+   * included
+   * @param nexusFiles the Nexus files (mod id, file id) installed into
+   * it
    */
   void modUninstalled(const QString& modName, const QStringList& fileNames,
                       const ModInfo::NexusFileList& nexusFiles);
 
   /**
-   * @brief QML seems to handle overloaded signals poorly - create unique signal for
+   * @brief QML seems to handle overloaded signals poorly - create unique signal
+   * for
    * tutorials
    */
   void tutorialModlistUpdate();
 
   /**
    * @brief fileMoved emitted when a file is moved from one mod to another
+   *
    * @param relativePath relative path of the file moved
-   * @param oldOriginName name of the origin that previously contained the file
-   * @param newOriginName name of the origin that now contains the file
+   * @param oldOriginName name
+   * of the origin that previously contained the file
+   * @param newOriginName name of
+   * the origin that now contains the file
    */
   void fileMoved(const QString& relativePath, const QString& oldOriginName,
                  const QString& newOriginName);

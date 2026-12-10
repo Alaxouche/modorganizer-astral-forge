@@ -32,12 +32,12 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <atomic>
 #include <chrono>
 #include <exception>
-#include <memory>
-#include <utility>
-#include <vector>
 #include <filemapping.h>
 #include <log.h>
+#include <memory>
 #include <usvfsparameters.h>
+#include <utility>
+#include <vector>
 
 class LogWorker : public QThread
 {
@@ -105,9 +105,9 @@ private:
   LogWorker m_LogWorker;
   QThread m_WorkerThread;
 
-  // Building the VFS walks every mapped folder and takes seconds with thousands of mods.
-  // What it was built from is kept so the next launch can reuse it: the mapping, and
-  // the write time of every folder walked, which changes when an entry is added,
+  // Building the VFS walks every mapped folder and takes seconds with thousands of
+  // mods. What it was built from is kept so the next launch can reuse it: the mapping,
+  // and the write time of every folder walked, which changes when an entry is added,
   // removed or renamed in it. The overwrite mapping and the ones after it also keep
   // the names in their folders: when they only gained entries, relinking them on top of
   // the tree gives the same result as a new build, since they come last.
@@ -140,8 +140,8 @@ private:
   void forgetLastMapping();
   Reuse howToReuse(const MappingType& mapping);
   // Walks a mapping. With listing, also lists what a directory mapping holds as
-  // usvfsVirtualLinkDirectoryListing takes it, and sets isListed when every folder of it
-  // could be read.
+  // usvfsVirtualLinkDirectoryListing takes it, and sets isListed when every folder of
+  // it could be read.
   static std::vector<MappedFolder> walkMapping(const std::wstring& source,
                                                bool isDirectory, size_t index,
                                                bool keepNames,
@@ -168,8 +168,8 @@ private:
     std::chrono::steady_clock::duration waitTime{};
   };
 
-  // `walked`, if given, waits for each mapping to be walked before linking it, and links
-  // the ones listed from their listing
+  // `walked`, if given, waits for each mapping to be walked before linking it, and
+  // links the ones listed from their listing
   void linkMappings(const MappingType& mapping, size_t from, bool showProgress,
                     WalkResults* walked = nullptr);
   static std::string dumpTree();

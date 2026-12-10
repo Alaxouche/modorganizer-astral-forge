@@ -1190,7 +1190,8 @@ void DownloadManager::removeDownloadList(QList<int> indices, bool deleteFile,
     // one shell operation for all the files: one move to the Recycle Bin, one
     // progress window; what could not be deleted comes back with the refresh below
     if (!files.isEmpty() && !shellDelete(files, recycle)) {
-      reportError(tr("failed to delete some of the %1 selected files").arg(files.size()));
+      reportError(
+          tr("failed to delete some of the %1 selected files").arg(files.size()));
     }
 
     emit update(-1);
@@ -1859,16 +1860,16 @@ void DownloadManager::markUninstalled(QString fileName)
   }
 }
 
-QStringList
-DownloadManager::installedArchivesOf(const std::set<std::pair<int, int>>& nexusFiles) const
+QStringList DownloadManager::installedArchivesOf(
+    const std::set<std::pair<int, int>>& nexusFiles) const
 {
   QStringList archives;
   if (nexusFiles.empty()) {
     return archives;
   }
 
-  // every .meta of the folder is in the cache of the last refresh, hidden downloads too;
-  // a match is read again from the disk before it counts
+  // every .meta of the folder is in the cache of the last refresh, hidden downloads
+  // too; a match is read again from the disk before it counts
   constexpr std::wstring_view metaSuffix = L".meta";
   const QString folder = QDir::fromNativeSeparators(m_OutputDirectory) + "/";
   for (const auto& [lowerName, cached] : m_MetaCache) {
@@ -1895,7 +1896,8 @@ DownloadManager::installedArchivesOf(const std::set<std::pair<int, int>>& nexusF
   return archives;
 }
 
-std::vector<DownloadManager::InstalledArchive> DownloadManager::installedArchives() const
+std::vector<DownloadManager::InstalledArchive>
+DownloadManager::installedArchives() const
 {
   std::vector<InstalledArchive> archives;
   constexpr std::wstring_view metaSuffix = L".meta";
@@ -2696,8 +2698,8 @@ void DownloadManager::downloadFinished(int index)
 
       // a download from an url without a file name (a redirect, for example) was
       // called "unknown" when it started; the url it ended on usually has the name
-      const bool unnamed = info->m_FileName == "unknown" ||
-                           info->m_FileName.endsWith("_unknown");
+      const bool unnamed =
+          info->m_FileName == "unknown" || info->m_FileName.endsWith("_unknown");
       if (newName.isEmpty() && unnamed) {
         newName = MOBase::sanitizeFileName(QUrl::fromPercentEncoding(
             QFileInfo(reply->url().path()).fileName().toUtf8()));

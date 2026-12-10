@@ -30,11 +30,11 @@
 #include <QList>
 #include <QObject>
 #include <QSettings>
-#include <memory>
 #include <QString>
 #include <QStringList>
 #include <QThread>
 #include <QVariant>
+#include <memory>
 
 class NexusAuthors;
 class NexusBugs;
@@ -104,7 +104,8 @@ private:
 
 public:
   /**
-   * Small holder for the game content returned by the ModDataContent feature (the
+   * Small holder for the game content returned by the ModDataContent feature
+   * (the
    * list of all possible contents, not the per-mod content).
    */
   struct ModDataContentHolder
@@ -114,13 +115,14 @@ public:
 
     /**
      * @return true if the hold list of contents is empty, false otherwise.
-     */
+ */
     bool empty() const { return m_Contents.empty(); }
 
     /**
      * @param id ID of the content to retrieve.
      *
-     * @return the content with the given ID, or a null pointer if it is not found.
+     * @return the
+     * content with the given ID, or a null pointer if it is not found.
      */
     const Content* findById(int id) const
     {
@@ -133,10 +135,13 @@ public:
 
     /**
      * Apply the given function to each content whose ID is in the given set.
-     *
+
+     * *
      * @param ids The set of content IDs.
-     * @param fn The function to apply.
-     * @param includeFilter true to also apply the function to filter-only contents,
+     * @param fn The function to
+     * apply.
+     * @param includeFilter true to also apply the function to filter-only
+     * contents,
      * false otherwise.
      */
     template <class Fn>
@@ -152,15 +157,21 @@ public:
     }
 
     /**
-     * @brief Apply fnIn to each content whose ID is in the given set, and fnOut to each
-     * content not in the given set, excluding filter-only content (from both cases)
+     * @brief Apply fnIn to each content whose ID is in the given set, and fnOut
+     * to each
+     * content not in the given set, excluding filter-only content (from
+     * both cases)
      * unless includeFilter is true.
      *
-     * @param ids The set of content IDs.
-     * @param fnIn Function to apply to content whose IDs are in ids.
+     * @param ids The set
+     * of content IDs.
+     * @param fnIn Function to apply to content whose IDs are in
+     * ids.
      * @param fnOut Function to apply to content whose IDs are not in ids.
-     * @param includeFilter true to also apply the function to filter-only contents,
-     * false otherwise.
+
+     * * @param includeFilter true to also apply the function to filter-only contents,
+
+     * * false otherwise.
      */
     template <class FnIn, class FnOut>
     void forEachContentInOrOut(std::set<int> const& ids, FnIn const& fnIn,
@@ -180,8 +191,10 @@ public:
     /**
      * Apply the given function to each content.
      *
-     * @param fn The function to apply.
-     * @param includeFilter true to also apply the function to filter-only contents,
+     * @param fn The
+     * function to apply.
+     * @param includeFilter true to also apply the function to
+     * filter-only contents,
      * false otherwise.
      */
     template <class Fn>
@@ -201,13 +214,15 @@ public:
     std::vector<Content> m_Contents;
 
     /**
-     * @brief Construct a ModDataContentHolder without any contents (e.g., if the
+     * @brief Construct a ModDataContentHolder without any contents (e.g., if
+     * the
      * feature is missing).
      */
     ModDataContentHolder() {}
 
     /**
-     * @brief Construct a ModDataContentHold holding the given list of contents.
+     * @brief Construct a ModDataContentHold holding the given list of
+     * contents.
      */
     ModDataContentHolder(std::vector<MOBase::ModDataContent::Content> contents)
         : m_Contents(std::move(contents))
@@ -299,8 +314,10 @@ public:
   MOBase::IOrganizer const* managedGameOrganizer() const;
 
   /**
-   * @return the list of contents for the currently managed game, or an empty vector
+   * @return the list of contents for the currently managed game, or an empty
+   * vector
    *     if the game plugin does not implement the ModDataContent feature.
+
    */
   const ModDataContentHolder& modDataContents() const { return m_Contents; }
 

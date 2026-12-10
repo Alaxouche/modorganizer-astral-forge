@@ -17,8 +17,8 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "atomicwritefile.h"
 #include "pluginlist.h"
+#include "atomicwritefile.h"
 #include "modinfo.h"
 #include "modlist.h"
 #include "scopeguard.h"
@@ -245,8 +245,8 @@ void PluginList::refresh(const QString& profileName,
       continue;
     }
 
-    bool forceLoaded = Settings::instance().game().forceEnableCoreFiles() &&
-                       primaryPlugins.contains(filename, Qt::CaseInsensitive);
+    bool forceLoaded   = Settings::instance().game().forceEnableCoreFiles() &&
+                         primaryPlugins.contains(filename, Qt::CaseInsensitive);
     bool forceEnabled  = enabledPlugins.contains(filename, Qt::CaseInsensitive);
     bool forceDisabled = loadOrderMechanismNone && !forceLoaded && !forceEnabled;
     if (!lightPluginsAreSupported && filename.endsWith(".esl")) {

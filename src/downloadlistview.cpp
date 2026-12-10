@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "downloadlistview.h"
 #include "deletechoice.h"
 #include "downloadlist.h"
+#include <QAbstractProxyModel>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
@@ -28,7 +29,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QAbstractProxyModel>
 #include <QSortFilterProxyModel>
 #include <QWidgetAction>
 #include <log.h>
@@ -46,8 +46,7 @@ void DownloadProgressDelegate::paint(QPainter* painter,
                                      const QModelIndex& index) const
 {
   QModelIndex sourceIndex = index;
-  while (auto* proxy =
-             qobject_cast<const QAbstractProxyModel*>(sourceIndex.model())) {
+  while (auto* proxy = qobject_cast<const QAbstractProxyModel*>(sourceIndex.model())) {
     sourceIndex = proxy->mapToSource(sourceIndex);
   }
 
@@ -295,7 +294,7 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
 
   try {
     if (index.row() >= 0) {
-      const int row = downloadRow(index);
+      const int row                        = downloadRow(index);
       DownloadManager::DownloadState state = m_Manager->getState(row);
 
       hidden = m_Manager->isHidden(row);
@@ -458,7 +457,7 @@ void DownloadListView::keyPressEvent(QKeyEvent* event)
 
   if (selectionModel()->hasSelection()) {
     const int row = downloadRow(currentIndex());
-    auto state = m_Manager->getState(row);
+    auto state    = m_Manager->getState(row);
     if (state >= DownloadManager::STATE_READY) {
       if (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return) {
         issueInstall(row);
@@ -546,15 +545,15 @@ void DownloadListView::issueDeleteSelected(const QList<int>& rows)
     lines.append(tr("... and %1 more").arg(rows.size() - shownFiles));
   }
 
-  const auto r =
-      MOBase::TaskDialog(this, tr("Delete downloads"))
-          .main(tr("Are you sure you want to delete these %1 downloads?").arg(rows.size()))
-          .content(lines.join("\n"))
-          .icon(QMessageBox::Question)
-          .button({tr("Move to the Recycle Bin"), QMessageBox::Yes})
-          .button({tr("Delete permanently"), QMessageBox::Discard})
-          .button({tr("Cancel"), QMessageBox::Cancel})
-          .exec();
+  const auto r = MOBase::TaskDialog(this, tr("Delete downloads"))
+                     .main(tr("Are you sure you want to delete these %1 downloads?")
+                               .arg(rows.size()))
+                     .content(lines.join("\n"))
+                     .icon(QMessageBox::Question)
+                     .button({tr("Move to the Recycle Bin"), QMessageBox::Yes})
+                     .button({tr("Delete permanently"), QMessageBox::Discard})
+                     .button({tr("Cancel"), QMessageBox::Cancel})
+                     .exec();
 
   if (r == QMessageBox::Yes) {
     emit removeDownloadList(rows, true, true);

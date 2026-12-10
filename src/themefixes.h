@@ -14,10 +14,10 @@ namespace themefixes
 // to dark when the window is dark). Other systems, Wine included, ignore the request.
 void setTitleBars(bool on);
 
-// Command link buttons (the large buttons of MO2's task dialogs): the windowsvista style
-// paints their text dark blue, blue when hovered, fading between colors, whatever the
-// theme. With a theme whose button text is lighter than the button, the text is drawn
-// in the theme's button text color instead.
+// Command link buttons (the large buttons of MO2's task dialogs): the windowsvista
+// style paints their text dark blue, blue when hovered, fading between colors, whatever
+// the theme. With a theme whose button text is lighter than the button, the text is
+// drawn in the theme's button text color instead.
 void setCommandLinks(bool on);
 bool commandLinks();
 

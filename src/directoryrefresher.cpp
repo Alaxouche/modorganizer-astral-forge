@@ -328,7 +328,7 @@ struct ModThread
   int prio = -1;
   std::vector<std::wstring> archives;
   const std::set<std::wstring>* enabledArchives = nullptr;
-  const std::vector<std::wstring>* loadOrder     = nullptr;
+  const std::vector<std::wstring>* loadOrder    = nullptr;
   DirectoryStats* stats                         = nullptr;
   env::DirectoryWalker walker;
 

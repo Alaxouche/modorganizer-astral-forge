@@ -20,11 +20,11 @@ class QWebEngineProfile;
 // mods too.
 //
 // A page of Nexus (robots.txt) is loaded once in a private profile of the built-in
-// Chromium, for Cloudflare's check (about 7 s), then the lists are fetched from it, one mod at a
-// time: a mod with up to 3 pages of reports takes 1 to 3 requests of about 0.15 s,
-// one with more, the open statuses only (up to 8 requests). The mods asked for are
-// 0.25 s apart, the background check (off by default, Settings > Nexus) 1 s apart, and
-// it then reads the mods not read for a week, looking for them every hour.
+// Chromium, for Cloudflare's check (about 7 s), then the lists are fetched from it, one
+// mod at a time: a mod with up to 3 pages of reports takes 1 to 3 requests of about
+// 0.15 s, one with more, the open statuses only (up to 8 requests). The mods asked for
+// are 0.25 s apart, the background check (off by default, Settings > Nexus) 1 s apart,
+// and it then reads the mods not read for a week, looking for them every hour.
 //
 // The counts are kept in each mod's meta.ini (bugReports, bugsChecked); -1 means the
 // author turned bug reports off, -2 that Nexus has no such mod (removed, hidden). When
@@ -69,7 +69,7 @@ private:
   bool m_Ready                 = false;  // the page passed Cloudflare's check
   std::deque<Pending> m_Asked;           // read first
   std::deque<Pending> m_Background;      // then these
-  State m_State = State::Idle;
+  State m_State    = State::Idle;
   bool m_Scheduled = false;  // next() is coming
   Pending m_Current;
   bool m_CurrentAsked = false;

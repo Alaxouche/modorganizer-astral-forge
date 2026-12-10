@@ -10,8 +10,8 @@
 #include "moddatachecker.h"
 #include "organizercore.h"
 #include "pointlessfiles.h"
-#include "settings.h"
 #include "qdirfiletree.h"
+#include "settings.h"
 
 using namespace MOBase;
 using namespace MOShared;

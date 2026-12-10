@@ -281,7 +281,8 @@ private:
   // script extender logs (skselogstab.h), null for a game without one
   SkseLogsTab* m_SkseLogsTab = nullptr;
 
-  // mods with a newer version on Nexus (updatestab.h), Overwrite sorted (overwritetab.h)
+  // mods with a newer version on Nexus (updatestab.h), Overwrite sorted
+  // (overwritetab.h)
   UpdatesTab* m_UpdatesTab     = nullptr;
   OverwriteTab* m_OverwriteTab = nullptr;
 

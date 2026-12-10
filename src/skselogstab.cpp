@@ -9,12 +9,9 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QMessageBox>
-#include <QTabWidget>
-#include <QTextBrowser>
-#include <QClipboard>
 #include <QDirIterator>
 #include <QFile>
 #include <QFontDatabase>
@@ -25,6 +22,7 @@
 #include <QListView>
 #include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
@@ -38,7 +36,9 @@
 #include <QStyleOptionSlider>
 #include <QStyledItemDelegate>
 #include <QSyntaxHighlighter>
+#include <QTabWidget>
 #include <QTextBlock>
+#include <QTextBrowser>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -139,7 +139,7 @@ namespace
   {
     static const QRegularExpression exception(R"(EXCEPTION_([A-Z_]+))");
     static const QRegularExpression moduleRe(R"(([\w\-. ]+\.(?:dll|exe))\+)",
-                                           QRegularExpression::CaseInsensitiveOption);
+                                             QRegularExpression::CaseInsensitiveOption);
 
     QString what;
     if (const auto m = exception.match(text); m.hasMatch()) {
@@ -226,13 +226,14 @@ namespace
 
   QString sizeText(qint64 size)
   {
-    return QLocale::system().formattedDataSize(size, 1, QLocale::DataSizeTraditionalFormat);
+    return QLocale::system().formattedDataSize(size, 1,
+                                               QLocale::DataSizeTraditionalFormat);
   }
 
   QString timeText(const QDateTime& time)
   {
-    const QDate day = time.date();
-    const QDate today = QDate::currentDate();
+    const QDate day    = time.date();
+    const QDate today  = QDate::currentDate();
     const QString hour = QLocale::system().toString(time.time(), QLocale::ShortFormat);
     if (day == today) {
       return hour;
@@ -279,7 +280,7 @@ struct Entry
   QString mod;
   qint64 size = 0;
   QDateTime time;
-  bool crash   = false;
+  bool crash = false;
   QString module;  // crash logs: the module of the call stack, whose mod is `mod`
   bool counted = false;
   int errors   = 0;
@@ -485,11 +486,13 @@ public:
     o.icon = {};
     style->drawControl(QStyle::CE_ItemViewItem, &o, p, w);
 
-    const Entry& e = m_model->entry(m_filter->mapToSource(index).row());
+    const Entry& e      = m_model->entry(m_filter->mapToSource(index).row());
     const QPalette& pal = option.palette;
     const bool selected = option.state & QStyle::State_Selected;
-    const QColor text   = pal.color(selected ? QPalette::HighlightedText : QPalette::Text);
-    const QColor muted  = blend(text, pal.color(selected ? QPalette::Highlight : QPalette::Base), 0.45);
+    const QColor text =
+        pal.color(selected ? QPalette::HighlightedText : QPalette::Text);
+    const QColor muted =
+        blend(text, pal.color(selected ? QPalette::Highlight : QPalette::Base), 0.45);
 
     p->save();
     if (m_model->stale(e) && !selected) {
@@ -550,7 +553,8 @@ public:
     };
 
     if (e.crash) {
-      const bool freeze = QFileInfo(e.path).fileName().startsWith("freezedump", Qt::CaseInsensitive);
+      const bool freeze =
+          QFileInfo(e.path).fileName().startsWith("freezedump", Qt::CaseInsensitive);
       pill(freeze ? QObject::tr("freeze") : QObject::tr("crash"), crashColor(pal));
     } else if (!e.counted) {
       pill(QStringLiteral("..."), muted);
@@ -568,7 +572,8 @@ public:
       second += (QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ")) + e.mod;
     }
     if (second.isEmpty()) {
-      second = e.crash ? QObject::tr("crash log") : QObject::tr("no mod provides this plugin");
+      second = e.crash ? QObject::tr("crash log")
+                       : QObject::tr("no mod provides this plugin");
     }
     p->setPen(muted);
     const QRect secondRect(line2.left(), line2.top(), right - line2.left() - 4, lineH);
@@ -593,7 +598,7 @@ public:
 
   void setPalette(const QPalette& pal)
   {
-    m_error = errorColor(pal);
+    m_error   = errorColor(pal);
     m_warning = warningColor(pal);
     rehighlight();
   }
@@ -640,8 +645,8 @@ protected:
     }
     QStyleOptionSlider opt;
     initStyleOption(&opt);
-    const QRect groove =
-        style()->subControlRect(QStyle::CC_ScrollBar, &opt, QStyle::SC_ScrollBarGroove, this);
+    const QRect groove = style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                 QStyle::SC_ScrollBarGroove, this);
     if (groove.height() <= 0) {
       return;
     }
@@ -676,7 +681,7 @@ public:
     m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     layout->addWidget(m_title);
 
-    auto* head = new QHBoxLayout;
+    auto* head  = new QHBoxLayout;
     auto button = [&](const QString& text, const QString& tip, bool checkable) {
       auto* b = new QPushButton(text);
       b->setToolTip(tip);
@@ -688,14 +693,16 @@ public:
     m_prev->setIcon(style()->standardIcon(QStyle::SP_ArrowUp));
     m_next = button(tr("Next"), tr("Next problem line (F8)"), false);
     m_next->setIcon(style()->standardIcon(QStyle::SP_ArrowDown));
-    m_problemsOnly = button(tr("Problems Only"), tr("Show only the error and warning lines"), true);
-    m_wrap         = button(tr("Wrap"), tr("Wrap long lines"), true);
-    m_follow       = button(tr("Follow"),
-                            tr("Read the log again while it is being written and stay at its end"),
-                            true);
+    m_problemsOnly =
+        button(tr("Problems Only"), tr("Show only the error and warning lines"), true);
+    m_wrap   = button(tr("Wrap"), tr("Wrap long lines"), true);
+    m_follow = button(
+        tr("Follow"),
+        tr("Read the log again while it is being written and stay at its end"), true);
     m_follow->setChecked(true);
     head->addStretch(1);
-    auto* open = button(tr("Open in Editor"), tr("Open the log in the default editor"), false);
+    auto* open =
+        button(tr("Open in Editor"), tr("Open the log in the default editor"), false);
     layout->addLayout(head);
 
     m_text = new QPlainTextEdit;
@@ -708,13 +715,14 @@ public:
     layout->addWidget(m_text, 1);
 
     // find bar, shown by Ctrl+F
-    m_findBar      = new QWidget;
-    auto* find     = new QHBoxLayout(m_findBar);
+    m_findBar  = new QWidget;
+    auto* find = new QHBoxLayout(m_findBar);
     find->setContentsMargins(0, 0, 0, 0);
     m_find = new QLineEdit;
-    m_find->setPlaceholderText(tr("Find in the log (Enter: next, Shift+Enter: previous)"));
+    m_find->setPlaceholderText(
+        tr("Find in the log (Enter: next, Shift+Enter: previous)"));
     m_find->setClearButtonEnabled(true);
-    m_found = new QLabel;
+    m_found     = new QLabel;
     auto* close = new QToolButton;
     close->setAutoRaise(true);
     close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
@@ -739,7 +747,8 @@ public:
       load(m_path, true);
     });
     connect(m_wrap, &QPushButton::toggled, this, [this](bool on) {
-      m_text->setLineWrapMode(on ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+      m_text->setLineWrapMode(on ? QPlainTextEdit::WidgetWidth
+                                 : QPlainTextEdit::NoWrap);
     });
     connect(m_follow, &QPushButton::toggled, this, [this] {
       updatePolling();
@@ -995,7 +1004,8 @@ private:
       return;
     }
     const auto n = m_text->document()->toPlainText().count(what, Qt::CaseInsensitive);
-    m_found->setText(n == 0 ? tr("not found") : tr("%n match(es)", "", static_cast<int>(n)));
+    m_found->setText(n == 0 ? tr("not found")
+                            : tr("%n match(es)", "", static_cast<int>(n)));
   }
 
   void findNext(bool backwards)
@@ -1045,7 +1055,8 @@ SkseLogsTab::SkseLogsTab(OrganizerCore& core, const QString& extender, QWidget* 
   m_scopes  = new QButtonGroup(this);
   m_scopes->setExclusive(true);
   const std::pair<int, QString> scopeTips[] = {
-      {ScopeSession, tr("Logs written since the game was last started from Mod Organizer")},
+      {ScopeSession,
+       tr("Logs written since the game was last started from Mod Organizer")},
       {ScopeProblems, tr("Logs with error lines")},
       {ScopeCrashes, tr("Crash and freeze logs")},
       {ScopeAll, tr("Every log of the folder")}};
@@ -1059,14 +1070,15 @@ SkseLogsTab::SkseLogsTab(OrganizerCore& core, const QString& extender, QWidget* 
   top->addStretch(1);
   layout->addLayout(top);
 
-  auto* tools = new QHBoxLayout;
+  auto* tools      = new QHBoxLayout;
   auto* sortButton = new QPushButton(tr("Sort"));
   sortButton->setToolTip(tr("Order of the logs"));
-  auto* sortMenu  = new QMenu(sortButton);
-  auto* sortGroup = new QActionGroup(sortMenu);
-  const std::pair<int, QString> sorts[] = {{LogFilter::SortNewest, tr("Newest first")},
-                                           {LogFilter::SortProblems, tr("Most problems first")},
-                                           {LogFilter::SortName, tr("By name")}};
+  auto* sortMenu                        = new QMenu(sortButton);
+  auto* sortGroup                       = new QActionGroup(sortMenu);
+  const std::pair<int, QString> sorts[] = {
+      {LogFilter::SortNewest, tr("Newest first")},
+      {LogFilter::SortProblems, tr("Most problems first")},
+      {LogFilter::SortName, tr("By name")}};
   for (const auto& [id, label] : sorts) {
     auto* a = sortMenu->addAction(label);
     a->setCheckable(true);
@@ -1081,8 +1093,8 @@ SkseLogsTab::SkseLogsTab(OrganizerCore& core, const QString& extender, QWidget* 
   refreshButton->setToolTip(tr("Read the folder again"));
 
   m_cleanButton = new QPushButton(tr("Clean Up..."));
-  m_cleanButton->setToolTip(
-      tr("Delete the logs of plugins that are no longer installed (to the Recycle Bin)"));
+  m_cleanButton->setToolTip(tr(
+      "Delete the logs of plugins that are no longer installed (to the Recycle Bin)"));
 
   m_folderButton = new QPushButton(tr("Open Folder"));
 
@@ -1163,20 +1175,19 @@ SkseLogsTab::SkseLogsTab(OrganizerCore& core, const QString& extender, QWidget* 
           [this](const QPoint& pos) {
             listMenu(pos);
           });
-  connect(&m_counting, &QFutureWatcher<QHash<QString, Counts>>::finished, this,
-          [this] {
-            onCounted();
-          });
+  connect(&m_counting, &QFutureWatcher<QHash<QString, Counts>>::finished, this, [this] {
+    onCounted();
+  });
 
   // when the game starts from MO2: logs older than that are from earlier sessions
-  m_launchHook = m_core.onAboutToRun([this](const QString& binary, const QDir&,
-                                            const QString&) {
-    if (isGameBinary(binary)) {
-      m_core.settings().interface().setLastGameLaunch(
-          QDateTime::currentDateTime().toMSecsSinceEpoch());
-    }
-    return true;
-  });
+  m_launchHook =
+      m_core.onAboutToRun([this](const QString& binary, const QDir&, const QString&) {
+        if (isGameBinary(binary)) {
+          m_core.settings().interface().setLastGameLaunch(
+              QDateTime::currentDateTime().toMSecsSinceEpoch());
+        }
+        return true;
+      });
 
   // when the game exits: the logs are read again and reported on, once the crash
   // logger had a few seconds to finish writing
@@ -1217,15 +1228,16 @@ void SkseLogsTab::cleanUp()
   }
 
   if (paths.isEmpty()) {
-    QMessageBox::information(
-        this, tr("Clean Up"),
-        tr("Every log was written by an installed plugin, or by the last game session."));
+    QMessageBox::information(this, tr("Clean Up"),
+                             tr("Every log was written by an installed plugin, or by "
+                                "the last game session."));
     return;
   }
 
   QMessageBox box(
       QMessageBox::Question, tr("Clean Up"),
-      tr("%n log(s) come from plugins that are no longer installed and were not written "
+      tr("%n log(s) come from plugins that are no longer installed and were not "
+         "written "
          "since the game was last started.\n\nMove them to the Recycle Bin?",
          "", static_cast<int>(paths.size())),
       QMessageBox::Yes | QMessageBox::No, this);
@@ -1260,7 +1272,7 @@ void SkseLogsTab::showInTab(int scope)
 
 void SkseLogsTab::showSessionReport()
 {
-  m_reportPending = false;
+  m_reportPending       = false;
   const QDateTime since = m_model->session();
   if (!since.isValid()) {
     return;
@@ -1297,18 +1309,21 @@ void SkseLogsTab::showSessionReport()
   }
 
   const QPalette pal = palette();
-  auto section = [](const QString& title, const QColor& color) {
-    return QString("<h3 style='color:%1'>%2</h3>").arg(color.name(), title.toHtmlEscaped());
+  auto section       = [](const QString& title, const QColor& color) {
+    return QString("<h3 style='color:%1'>%2</h3>")
+        .arg(color.name(), title.toHtmlEscaped());
   };
   auto item = [](const QString& main, const QString& detail) {
     return QString("<li><b>%1</b>%2</li>")
         .arg(main.toHtmlEscaped(),
-             detail.isEmpty() ? QString() : QString(" &nbsp;%1").arg(detail.toHtmlEscaped()));
+             detail.isEmpty() ? QString()
+                              : QString(" &nbsp;%1").arg(detail.toHtmlEscaped()));
   };
   const int shownMax = 15;
 
-  QString html = tr("<p>The game started at %1 and wrote %n log(s).</p>", "", written)
-                     .arg(QLocale::system().toString(since.time(), QLocale::ShortFormat));
+  QString html =
+      tr("<p>The game started at %1 and wrote %n log(s).</p>", "", written)
+          .arg(QLocale::system().toString(since.time(), QLocale::ShortFormat));
 
   if (!crashes.empty() || !freezes.empty()) {
     html += section(tr("Crashes and freezes"), crashColor(pal)) + "<ul>";
@@ -1325,15 +1340,18 @@ void SkseLogsTab::showSessionReport()
   }
 
   if (!silent.empty()) {
-    html += section(tr("Plugins that did not write their log this time"), warningColor(pal));
-    html += tr("<p>Their DLL is installed and they logged in an earlier session: they may "
-               "not have loaded (wrong game version, missing requirement).</p>");
+    html += section(tr("Plugins that did not write their log this time"),
+                    warningColor(pal));
+    html +=
+        tr("<p>Their DLL is installed and they logged in an earlier session: they may "
+           "not have loaded (wrong game version, missing requirement).</p>");
     html += "<ul>";
     for (size_t i = 0; i < silent.size() && i < shownMax; ++i) {
       html += item(silent[i]->mod, silent[i]->shown + ", " + timeText(silent[i]->time));
     }
     if (silent.size() > shownMax) {
-      html += "<li>" + tr("and %n more", "", static_cast<int>(silent.size() - shownMax)) +
+      html += "<li>" +
+              tr("and %n more", "", static_cast<int>(silent.size() - shownMax)) +
               "</li>";
     }
     html += "</ul>";
@@ -1347,8 +1365,8 @@ void SkseLogsTab::showSessionReport()
                        (errors[i]->mod.isEmpty() ? QString() : ", " + errors[i]->mod));
     }
     if (errors.size() > 10) {
-      html +=
-          "<li>" + tr("and %n more", "", static_cast<int>(errors.size() - 10)) + "</li>";
+      html += "<li>" + tr("and %n more", "", static_cast<int>(errors.size() - 10)) +
+              "</li>";
     }
     html += "</ul>";
   }
@@ -1446,7 +1464,7 @@ void SkseLogsTab::activated()
 
 QString SkseLogsTab::modOf(const QString& logName) const
 {
-  auto extender = m_core.gameFeatures().gameFeature<ScriptExtender>();
+  auto extender        = m_core.gameFeatures().gameFeature<ScriptExtender>();
   DirectoryEntry* data = m_core.directoryStructure();
   if (!extender || data == nullptr) {
     return {};
@@ -1547,7 +1565,8 @@ void SkseLogsTab::countFiles()
     return;
   }
 
-  const QString game = m_core.managedGame() ? m_core.managedGame()->binaryName() : QString();
+  const QString game =
+      m_core.managedGame() ? m_core.managedGame()->binaryName() : QString();
   m_counting.setFuture(QtConcurrent::run([files, game] {
     return countLines(files, game);
   }));
@@ -1609,7 +1628,8 @@ void SkseLogsTab::updateScopeCounts()
       }
     }
   }
-  const QString labels[] = {tr("Last session"), tr("Problems"), tr("Crashes"), tr("All")};
+  const QString labels[] = {tr("Last session"), tr("Problems"), tr("Crashes"),
+                            tr("All")};
   for (int s = ScopeSession; s <= ScopeAll; ++s) {
     m_scopes->button(s)->setText(QString("%1  %2").arg(labels[s]).arg(counts[s]));
   }
@@ -1637,7 +1657,9 @@ void SkseLogsTab::showCurrent()
   }
   details << sizeText(e.size) << timeText(e.time);
   m_viewer->load(e.path, false);
-  m_viewer->setTitle(QFileInfo(e.path).fileName(), details.join((QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  "))));
+  m_viewer->setTitle(
+      QFileInfo(e.path).fileName(),
+      details.join((QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  "))));
 }
 
 void SkseLogsTab::listMenu(const QPoint& pos)

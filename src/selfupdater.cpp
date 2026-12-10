@@ -240,12 +240,11 @@ bool SelfUpdater::openOutputFile(const QString& fileName)
   // name instead of writing nowhere
   const QFileInfo info(fileName);
   for (int i = 0; i < 10; ++i) {
-    const QString outputPath =
-        dir + (i == 0 ? fileName
-                      : QString("%1-%2.%3")
-                            .arg(info.completeBaseName())
-                            .arg(i)
-                            .arg(info.suffix()));
+    const QString outputPath = dir + (i == 0 ? fileName
+                                             : QString("%1-%2.%3")
+                                                   .arg(info.completeBaseName())
+                                                   .arg(i)
+                                                   .arg(info.suffix()));
 
     if (QFile::exists(outputPath) && !QFile::remove(outputPath)) {
       log::debug("can't remove the old update file {}", outputPath);

@@ -19,8 +19,8 @@ MainTabs::MainTabs(QTabWidget* tabs, Settings& settings)
 
   // a tab inserted by a plugin puts its widget in the stack: it is placed and hidden
   // as the settings say once it is in the tab bar
-  if (auto* stack = tabs->findChild<QStackedWidget*>(QString(),
-                                                     Qt::FindDirectChildrenOnly)) {
+  if (auto* stack =
+          tabs->findChild<QStackedWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
     stack->installEventFilter(this);
   }
 }

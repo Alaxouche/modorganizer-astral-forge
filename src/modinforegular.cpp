@@ -104,16 +104,16 @@ ModInfoRegular::MetaData ModInfoRegular::readMetaData(const QString& metaPath)
   QSettings metaFile(metaPath, QSettings::IniFormat);
 
   MetaData meta;
-  meta.comments = metaFile.value("comments", "").toString();
-  meta.author         = metaFile.value("author").toString();
-  meta.uploader       = metaFile.value("uploader").toString();
-  meta.uploaderId     = metaFile.value("uploaderId", 0).toInt();
-  meta.authorsChecked = QDateTime::fromString(
-      metaFile.value("authorsChecked").toString(), Qt::ISODate);
-  meta.bugReports  = metaFile.value("bugReports", 0).toInt();
-  meta.bugsChecked = QDateTime::fromString(metaFile.value("bugsChecked").toString(),
-                                           Qt::ISODate);
-  meta.notes    = metaFile.value("notes", "").toString();
+  meta.comments   = metaFile.value("comments", "").toString();
+  meta.author     = metaFile.value("author").toString();
+  meta.uploader   = metaFile.value("uploader").toString();
+  meta.uploaderId = metaFile.value("uploaderId", 0).toInt();
+  meta.authorsChecked =
+      QDateTime::fromString(metaFile.value("authorsChecked").toString(), Qt::ISODate);
+  meta.bugReports = metaFile.value("bugReports", 0).toInt();
+  meta.bugsChecked =
+      QDateTime::fromString(metaFile.value("bugsChecked").toString(), Qt::ISODate);
+  meta.notes = metaFile.value("notes", "").toString();
   if (metaFile.contains("gameName")) {
     meta.gameName = metaFile.value("gameName").toString();
   }
@@ -220,18 +220,18 @@ void ModInfoRegular::applyMetaData(const MetaData& meta)
   const QString tempGameName = meta.gameName.value_or(m_GameName);
   if (tempGameName.size())
     m_GameName = tempGameName;
-  m_NexusID          = meta.nexusID;
-  m_Version          = meta.version;
-  m_NewestVersion    = meta.newestVersion;
-  m_IgnoredVersion   = meta.ignoredVersion;
-  m_InstallationFile = meta.installationFile;
+  m_NexusID                 = meta.nexusID;
+  m_Version                 = meta.version;
+  m_NewestVersion           = meta.newestVersion;
+  m_IgnoredVersion          = meta.ignoredVersion;
+  m_InstallationFile        = meta.installationFile;
   m_MergedInstallationFiles = meta.mergedInstallationFiles;
-  m_NexusDescription = meta.nexusDescription;
-  m_NexusFileStatus  = meta.nexusFileStatus;
-  m_NexusCategory    = meta.nexusCategory;
-  m_Repository       = meta.repository;
-  m_Converted        = meta.converted;
-  m_Validated        = meta.validated;
+  m_NexusDescription        = meta.nexusDescription;
+  m_NexusFileStatus         = meta.nexusFileStatus;
+  m_NexusCategory           = meta.nexusCategory;
+  m_Repository              = meta.repository;
+  m_Converted               = meta.converted;
+  m_Validated               = meta.validated;
 
   // this handles changes to how the URL works after 2.2.0
   //

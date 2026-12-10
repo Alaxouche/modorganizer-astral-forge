@@ -21,11 +21,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #define SETTINGS_H
 
 #include "envdump.h"
-#include <map>
-#include <optional>
 #include <filterwidget.h>
 #include <log.h>
 #include <lootcli/lootcli.h>
+#include <map>
+#include <optional>
 #include <questionboxmemory.h>
 #include <usvfsparameters.h>
 
@@ -511,8 +511,8 @@ public:
   bool endorsementIntegration() const;
   void setEndorsementIntegration(bool b) const;
 
-  // whether the authors of the mods installed from Nexus are asked to Nexus (without the
-  // API key) for the author column
+  // whether the authors of the mods installed from Nexus are asked to Nexus (without
+  // the API key) for the author column
   //
   bool authorQueries() const;
   void setAuthorQueries(bool b) const;
@@ -748,9 +748,9 @@ public:
   // was last started from MO2 (ms since the epoch, 0 when never): logs older than that
   // were not written by the last game session
   //
-  // top folders of a mod that hold game data although the game plugin does not list them
-  // (po3's frameworks read their configs from their own folders since December 2026);
-  // used for the Skyrim games only
+  // top folders of a mod that hold game data although the game plugin does not list
+  // them (po3's frameworks read their configs from their own folders since December
+  // 2026); used for the Skyrim games only
   //
   QStringList extraDataFolders() const;
   static QStringList defaultExtraDataFolders();

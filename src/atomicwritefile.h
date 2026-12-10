@@ -16,9 +16,9 @@
 // SafeWriteFile (uibase 2.5.2) deleted the file first, then moved a temporary file from
 // %TEMP% over it without checking the result: on a full disk, or with another volume
 // for %TEMP%, the move could fail after the delete and the mod list was lost (issues
-// #1651, #2311, #2445). Here the contents are kept in memory and written with QSaveFile,
-// to a temporary file next to the target that replaces it only once it is complete, so
-// a failure leaves the old file as it was.
+// #1651, #2311, #2445). Here the contents are kept in memory and written with
+// QSaveFile, to a temporary file next to the target that replaces it only once it is
+// complete, so a failure leaves the old file as it was.
 class AtomicWriteFile
 {
 public:

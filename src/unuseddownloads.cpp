@@ -26,8 +26,9 @@ namespace
   {
     WIN32_FIND_DATAW data;
     const std::wstring pattern = folder + L"\\*";
-    HANDLE h = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data,
-                                FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    HANDLE h =
+        FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch,
+                         nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (h == INVALID_HANDLE_VALUE) {
       return;
     }
@@ -37,7 +38,8 @@ namespace
         continue;
       }
       const std::wstring lowerName = lower(name);
-      const std::wstring path = relative.empty() ? lowerName : relative + L"\\" + lowerName;
+      const std::wstring path =
+          relative.empty() ? lowerName : relative + L"\\" + lowerName;
       if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
         if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
           continue;
@@ -62,8 +64,9 @@ namespace
   {
     WIN32_FIND_DATAW data;
     const std::wstring pattern = folder + L"\\*";
-    HANDLE h = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data,
-                                FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    HANDLE h =
+        FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch,
+                         nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (h == INVALID_HANDLE_VALUE) {
       return;
     }
@@ -149,7 +152,7 @@ std::optional<bool> archiveInUse(Archive& archive, const std::wstring& archivePa
     if (entry == nullptr || entry->isDirectory()) {
       continue;
     }
-    anyFiles = true;
+    anyFiles                              = true;
     const std::vector<std::wstring> parts = components(entry->getArchiveFilePath());
     if (parts.empty()) {
       continue;
@@ -159,7 +162,8 @@ std::optional<bool> archiveInUse(Archive& archive, const std::wstring& archivePa
     // naming a top file of the mods, can start the installed path
     for (size_t i = 0; i < parts.size() && !inUse; ++i) {
       const bool last = i + 1 == parts.size();
-      if (last ? !mods.topFiles.contains(parts[i]) : !mods.topFolders.contains(parts[i])) {
+      if (last ? !mods.topFiles.contains(parts[i])
+               : !mods.topFolders.contains(parts[i])) {
         continue;
       }
       std::wstring path = parts[i];
@@ -173,7 +177,7 @@ std::optional<bool> archiveInUse(Archive& archive, const std::wstring& archivePa
     if (!inUse && !mods.otherEnds.empty()) {
       std::wstring end;
       for (auto it = parts.rbegin(); it != parts.rend() && !inUse; ++it) {
-        end = end.empty() ? *it : *it + L"\\" + end;
+        end   = end.empty() ? *it : *it + L"\\" + end;
         inUse = mods.otherEnds.contains(end);
       }
     }

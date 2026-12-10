@@ -44,7 +44,7 @@ private:
   QButtonGroup* m_status               = nullptr;
 
   // size of the downloads listed
-  QLabel* m_summary     = nullptr;
+  QLabel* m_summary      = nullptr;
   QTimer* m_summaryTimer = nullptr;
 
   void updateSummary();

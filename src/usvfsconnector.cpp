@@ -234,14 +234,12 @@ namespace
 
 bool sameMapping(const MappingType& a, const MappingType& b)
 {
-  return std::equal(a.begin(), a.end(), b.begin(), b.end(),
-                    [](const Mapping& x, const Mapping& y) {
-                      return x.isDirectory == y.isDirectory &&
-                             x.createTarget == y.createTarget &&
-                             x.source.compare(y.source, Qt::CaseInsensitive) == 0 &&
-                             x.destination.compare(y.destination,
-                                                   Qt::CaseInsensitive) == 0;
-                    });
+  return std::equal(
+      a.begin(), a.end(), b.begin(), b.end(), [](const Mapping& x, const Mapping& y) {
+        return x.isDirectory == y.isDirectory && x.createTarget == y.createTarget &&
+               x.source.compare(y.source, Qt::CaseInsensitive) == 0 &&
+               x.destination.compare(y.destination, Qt::CaseInsensitive) == 0;
+      });
 }
 
 // what differs between two mappings, for the log: their sizes and the first entry that
@@ -256,9 +254,10 @@ QString mappingChange(const MappingType& now, const MappingType& last)
     if (a.isDirectory != b.isDirectory || a.createTarget != b.createTarget ||
         a.source.compare(b.source, Qt::CaseInsensitive) != 0 ||
         a.destination.compare(b.destination, Qt::CaseInsensitive) != 0) {
-      return text + QString("; the first to differ is #%1, %2 -> %3, which was %4 -> %5")
-                        .arg(i)
-                        .arg(a.source, a.destination, b.source, b.destination);
+      return text +
+             QString("; the first to differ is #%1, %2 -> %3, which was %4 -> %5")
+                 .arg(i)
+                 .arg(a.source, a.destination, b.source, b.destination);
     }
   }
   return text;
@@ -281,8 +280,9 @@ template <class F>
 bool forEachEntry(const std::wstring& folder, F&& f)
 {
   WIN32_FIND_DATAW data;
-  HANDLE h = FindFirstFileExW((folder + L"\\*").c_str(), FindExInfoBasic, &data,
-                              FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+  HANDLE h =
+      FindFirstFileExW((folder + L"\\*").c_str(), FindExInfoBasic, &data,
+                       FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
   if (h == INVALID_HANDLE_VALUE) {
     return GetLastError() == ERROR_FILE_NOT_FOUND;
   }
@@ -406,9 +406,8 @@ void UsvfsConnector::forgetLastMapping()
 // The time of a folder is read before its entries are listed, so a change made while
 // it is walked shows up as a change the next time.
 std::vector<UsvfsConnector::MappedFolder>
-UsvfsConnector::walkMapping(const std::wstring& source, bool isDirectory,
-                            size_t index, bool keepNames, std::wstring* listing,
-                            bool* isListed)
+UsvfsConnector::walkMapping(const std::wstring& source, bool isDirectory, size_t index,
+                            bool keepNames, std::wstring* listing, bool* isListed)
 {
   std::vector<MappedFolder> folders;
   if (isListed != nullptr) {
@@ -438,16 +437,15 @@ UsvfsConnector::walkMapping(const std::wstring& source, bool isDirectory,
     MappedFolder recorded{folder, FILETIME{}, index, {}};
     if (folder == source) {
       recorded.writeTime = attributes.ftLastWriteTime;
-    } else if (WIN32_FILE_ATTRIBUTE_DATA a; GetFileAttributesExW(
-                   folder.c_str(), GetFileExInfoStandard, &a)) {
+    } else if (WIN32_FILE_ATTRIBUTE_DATA a;
+               GetFileAttributesExW(folder.c_str(), GetFileExInfoStandard, &a)) {
       recorded.writeTime = a.ftLastWriteTime;
     }
 
     // the path of the folder relative to the source, as the listing gives it
-    const std::wstring prefix =
-        listing == nullptr || folder.size() <= source.size()
-            ? std::wstring()
-            : folder.substr(source.size() + 1) + L"\\";
+    const std::wstring prefix = listing == nullptr || folder.size() <= source.size()
+                                    ? std::wstring()
+                                    : folder.substr(source.size() + 1) + L"\\";
 
     const bool isRead = forEachEntry(folder, [&](const WIN32_FIND_DATAW& data) {
       const bool isFolder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -499,9 +497,11 @@ void UsvfsConnector::recordFolders(const MappingType& mapping, size_t from)
 
 UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping)
 {
-  // the reason of every rebuild is logged at info: a rebuild costs seconds a reuse saves
+  // the reason of every rebuild is logged at info: a rebuild costs seconds a reuse
+  // saves
   if (!m_HasLastMapping) {
-    log::info("no VFS to reuse (first launch, or another Mod Organizer ran), building it");
+    log::info(
+        "no VFS to reuse (first launch, or another Mod Organizer ran), building it");
     return Reuse::None;
   }
 
@@ -672,7 +672,7 @@ std::string UsvfsConnector::dumpTree()
 {
   // only the check of a reused tree needs it, and the import library has only what the
   // official exe uses
-  using CreateVFSDump = BOOL(WINAPI*)(LPSTR, size_t*);
+  using CreateVFSDump   = BOOL(WINAPI*)(LPSTR, size_t*);
   const auto createDump = reinterpret_cast<CreateVFSDump>(
       GetProcAddress(GetModuleHandleW(L"usvfs_x64.dll"), "usvfsCreateVFSDump"));
   if (createDump == nullptr) {
@@ -692,7 +692,7 @@ void UsvfsConnector::updateMapping(
     const MappingType& mapping,
     const std::vector<std::pair<std::wstring, size_t>>* fileCounts)
 {
-  const auto start = std::chrono::high_resolution_clock::now();
+  const auto start        = std::chrono::high_resolution_clock::now();
   const auto msSinceStart = [&start] {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::high_resolution_clock::now() - start)
@@ -714,8 +714,8 @@ void UsvfsConnector::updateMapping(
 
   Reuse reuse = Reuse::None;
   if (m_HasLastMapping && tailStart != m_TailStart) {
-    log::info("overwrite moved in the mapping (#{} to #{}), rebuilding the VFS", m_TailStart,
-              tailStart);
+    log::info("overwrite moved in the mapping (#{} to #{}), rebuilding the VFS",
+              m_TailStart, tailStart);
   } else {
     reuse = howToReuse(mapping);
   }
@@ -771,21 +771,20 @@ void UsvfsConnector::updateMapping(
 
   std::atomic<size_t> next      = 0;
   std::atomic<bool> stopWalking = false;
-  const unsigned walkerCount    = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
+  const unsigned walkerCount = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
   std::vector<std::thread> walkers;
   for (unsigned w = 0; w < walkerCount; ++w) {
     walkers.emplace_back([&] {
       for (size_t i = next++; i < mapping.size() && !stopWalking; i = next++) {
         bool isListed = false;
-        walked[i]     = walkMapping(sources[i], mapping[i].isDirectory, i,
-                                    i >= tailStart,
-                                    wantListings ? &results.listings[i] : nullptr,
-                                    &isListed);
+        walked[i] =
+            walkMapping(sources[i], mapping[i].isDirectory, i, i >= tailStart,
+                        wantListings ? &results.listings[i] : nullptr, &isListed);
         results.isListed[i] = isListed;
         if (isListed) {
           const std::wstring& listing = results.listings[i];
           for (size_t at = 0; at < listing.size() && listing[at] != L'\0';
-               at = listing.find(L'\0', at) + 1) {
+               at        = listing.find(L'\0', at) + 1) {
             const size_t end = listing.find(L'\0', at);
             ++results.entries[i];
             results.chars[i] += sources[i].size() + 1 + (end - at);

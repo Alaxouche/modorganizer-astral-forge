@@ -8,12 +8,13 @@
 
 class Archive;
 
-// Tells the downloads marked installed that nothing installed comes from any more. A mod
-// merged from several archives used to remember only the last one (InstallationManager
-// never kept the others), so "no mod names this archive" is not enough: an archive counts
-// as still in use when one of its files is in a mod folder at the same path below the
-// data folder. Sizes are not compared, since lists often optimize textures and meshes.
-// Standard library only, so that a command line check can build it too.
+// Tells the downloads marked installed that nothing installed comes from any more. A
+// mod merged from several archives used to remember only the last one
+// (InstallationManager never kept the others), so "no mod names this archive" is not
+// enough: an archive counts as still in use when one of its files is in a mod folder at
+// the same path below the data folder. Sizes are not compared, since lists often
+// optimize textures and meshes. Standard library only, so that a command line check can
+// build it too.
 namespace unuseddownloads
 {
 
@@ -34,7 +35,7 @@ struct ModFiles
 // walks the given mod folders, then the other folders (without their top sub folders
 // named in skipped, lower case)
 ModFiles readModFiles(const std::vector<std::wstring>& modFolders,
-                      const std::vector<std::wstring>& otherFolders = {},
+                      const std::vector<std::wstring>& otherFolders   = {},
                       const std::unordered_set<std::wstring>& skipped = {});
 
 // true when a file of the archive is in a mod, false when none is, nothing when the

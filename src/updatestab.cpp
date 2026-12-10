@@ -105,8 +105,9 @@ UpdatesTab::UpdatesTab(OrganizerCore& core, QWidget* parent)
   m_list->setColumnCount(ColCount);
   m_list->setHeaderLabels({tr("Mod"), tr("Installed"), tr("Newest"), tr("Updated")});
   m_list->headerItem()->setToolTip(
-      ColUpdated, tr("When the mod was last updated on Nexus: the installed version is at "
-                     "least that far behind"));
+      ColUpdated,
+      tr("When the mod was last updated on Nexus: the installed version is at "
+         "least that far behind"));
   m_list->setRootIsDecorated(false);
   m_list->setUniformRowHeights(true);
   m_list->setAlternatingRowColors(true);
@@ -186,12 +187,13 @@ void UpdatesTab::refresh()
                                  ? mod->newestVersion().displayString()
                                  : tr("newer file"));
     item->setText(ColUpdated, ageText(days));
-    item->setToolTip(ColUpdated, updated.isValid()
-                                     ? QLocale::system().toString(updated, QLocale::LongFormat)
-                                     : QString());
+    item->setToolTip(ColUpdated, updated.isValid() ? QLocale::system().toString(
+                                                         updated, QLocale::LongFormat)
+                                                   : QString());
     // unknown dates last when sorted from the oldest
-    item->setData(ColUpdated, SortRole, updated.isValid() ? updated.toSecsSinceEpoch()
-                                                          : std::numeric_limits<qint64>::max());
+    item->setData(ColUpdated, SortRole,
+                  updated.isValid() ? updated.toSecsSinceEpoch()
+                                    : std::numeric_limits<qint64>::max());
     item->setData(ColName, DaysRole, days);
     m_list->addTopLevelItem(item);
 
@@ -222,12 +224,13 @@ void UpdatesTab::refresh()
 
 void UpdatesTab::applyFilter()
 {
-  const int age       = m_ages->checkedId();
-  const QString text  = m_search->text().trimmed();
+  const int age      = m_ages->checkedId();
+  const QString text = m_search->text().trimmed();
   for (int i = 0; i < m_list->topLevelItemCount(); ++i) {
     auto* item        = m_list->topLevelItem(i);
     const qint64 days = item->data(ColName, DaysRole).toLongLong();
-    bool shown        = text.isEmpty() || item->text(ColName).contains(text, Qt::CaseInsensitive);
+    bool shown =
+        text.isEmpty() || item->text(ColName).contains(text, Qt::CaseInsensitive);
     if (age == AgeMonth) {
       shown = shown && days > 30;
     } else if (age == AgeHalfYear) {
@@ -243,7 +246,8 @@ void UpdatesTab::visit(const QString& modName)
   if (!mod || mod->nexusId() <= 0) {
     return;
   }
-  shell::Open(QUrl(NexusInterface::instance().getModURL(mod->nexusId(), mod->gameName())));
+  shell::Open(
+      QUrl(NexusInterface::instance().getModURL(mod->nexusId(), mod->gameName())));
 }
 
 void UpdatesTab::listMenu(const QPoint& pos)

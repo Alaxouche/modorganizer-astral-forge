@@ -1151,7 +1151,8 @@ void ModListView::refreshMarkersAndPlugins()
     modIndices.push_back(idx.data(ModList::IndexRole).toInt());
   }
   m_core->pluginList()->highlightPlugins(modIndices, *m_core->directoryStructure());
-  if (auto* bar = dynamic_cast<ViewMarkingScrollBar*>(ui.pluginList->verticalScrollBar())) {
+  if (auto* bar =
+          dynamic_cast<ViewMarkingScrollBar*>(ui.pluginList->verticalScrollBar())) {
     bar->invalidateMarks();
   }
   ui.pluginList->verticalScrollBar()->repaint();
@@ -1188,7 +1189,8 @@ QColor ModListView::markerColor(const QModelIndex& index) const
 
   // the same for every column; a collapsed separator averages all its mods, and the
   // delegate asks for each of its cells
-  if (const auto it = m_markerCache.constFind(modIndex); it != m_markerCache.constEnd()) {
+  if (const auto it = m_markerCache.constFind(modIndex);
+      it != m_markerCache.constEnd()) {
     return *it;
   }
   const QColor color = computeMarkerColor(index, modIndex);

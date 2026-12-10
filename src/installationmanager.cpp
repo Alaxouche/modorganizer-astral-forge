@@ -42,10 +42,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QFutureWatcher>
-#include <QEventLoop>
-#include <thread>
 #include <QInputDialog>
 #include <QLibrary>
 #include <QMessageBox>
@@ -53,6 +52,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSettings>
 #include <QTextDocument>
 #include <QtConcurrent/QtConcurrentRun>
+#include <thread>
 
 #include <Shellapi.h>
 
@@ -404,9 +404,10 @@ bool deleteFolderInBackground(const QString& folder)
   if (!QDir().mkpath(trash)) {
     return false;
   }
-  const QString target =
-      trash + "/" +
-      QString("%1-%2").arg(QDateTime::currentMSecsSinceEpoch()).arg(QFileInfo(folder).fileName());
+  const QString target = trash + "/" +
+                         QString("%1-%2")
+                             .arg(QDateTime::currentMSecsSinceEpoch())
+                             .arg(QFileInfo(folder).fileName());
   if (!MoveFileExW(QDir::toNativeSeparators(folder).toStdWString().c_str(),
                    QDir::toNativeSeparators(target).toStdWString().c_str(), 0)) {
     log::warn("could not move '{}' out of the mods folder ({}), deleting it in place",
@@ -561,10 +562,10 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     return result;
   }
 
-  // installed into an existing mod with "Merge": the mod keeps its installed Nexus files
-  // and its highest version, and the archive gets added to the ones it came from. This
-  // was never set (always false), so a merge cleared the installed files like a new
-  // install.
+  // installed into an existing mod with "Merge": the mod keeps its installed Nexus
+  // files and its highest version, and the archive gets added to the ones it came from.
+  // This was never set (always false), so a merge cleared the installed files like a
+  // new install.
   const bool merge = result.merged();
 
   result.m_name = modName;
@@ -623,7 +624,8 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
 
   // A merge installs one more archive into the mod: the archives it was installed from
   // before are kept in mergedInstallationFiles, so that removing or replacing the mod
-  // marks them all uninstalled, not only the last one. A new install starts the list over.
+  // marks them all uninstalled, not only the last one. A new install starts the list
+  // over.
   {
     QStringList merged = settingsFile.value("mergedInstallationFiles").toStringList();
     if (merge) {

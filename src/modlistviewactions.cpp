@@ -1,8 +1,8 @@
 #include "modlistviewactions.h"
 
 #include <QGridLayout>
-#include <QGuiApplication>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QInputDialog>
 #include <QLabel>
 
@@ -22,11 +22,10 @@
 #include "modinfodialog.h"
 #include "modlist.h"
 #include "modlistview.h"
-#include "nexusinterface.h"
-#include "nxmaccessmanager.h"
 #include "nexusauthors.h"
 #include "nexusbugs.h"
-#include <cmath>
+#include "nexusinterface.h"
+#include "nxmaccessmanager.h"
 #include "organizercore.h"
 #include "overwriteinfodialog.h"
 #include "pluginlistview.h"
@@ -34,6 +33,7 @@
 #include "shared/directoryentry.h"
 #include "shared/fileregister.h"
 #include "shared/filesorigin.h"
+#include <cmath>
 
 using namespace MOBase;
 using namespace MOShared;
@@ -920,9 +920,9 @@ void ModListViewActions::visitBugsOnNexus(const QModelIndexList& indices) const
   for (auto& idx : indices) {
     ModInfo::Ptr info = ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt());
     if (info->nexusId() > 0) {
-      shell::Open(QUrl(NexusInterface::instance().getModURL(info->nexusId(),
-                                                            info->gameName()) +
-                       "?tab=bugs"));
+      shell::Open(
+          QUrl(NexusInterface::instance().getModURL(info->nexusId(), info->gameName()) +
+               "?tab=bugs"));
     }
   }
 }
@@ -959,13 +959,13 @@ void ModListViewActions::checkBugReports(const QModelIndexList& indices) const
   if (mods.size() > many) {
     const int minutes = static_cast<int>(
         std::ceil(mods.size() * NexusBugs::secondsPerAskedMod() / 60.0));
-    if (QMessageBox::question(
-            m_parent, tr("Checking Bug Reports"),
-            tr("The bug reports of %1 mods are read from Nexus one mod at a time, which "
-               "takes about %2 minutes. Go on?")
-                .arg(mods.size())
-                .arg(minutes),
-            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+    if (QMessageBox::question(m_parent, tr("Checking Bug Reports"),
+                              tr("The bug reports of %1 mods are read from Nexus one "
+                                 "mod at a time, which "
+                                 "takes about %2 minutes. Go on?")
+                                  .arg(mods.size())
+                                  .arg(minutes),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
       return;
     }
   }

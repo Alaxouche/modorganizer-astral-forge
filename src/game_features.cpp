@@ -13,9 +13,9 @@
 #include "localsavegames.h"
 #include "organizercore.h"
 #include "plugincontainer.h"
-#include "settings.h"
 #include "savegameinfo.h"
 #include "scriptextender.h"
+#include "settings.h"
 #include "unmanagedmods.h"
 
 using namespace MOBase;
@@ -52,7 +52,8 @@ public:
 
     if (fileTree && !m_extraFolders.isEmpty()) {
       for (const auto& entry : *fileTree) {
-        if (entry->isDir() && m_extraFolders.contains(entry->name(), Qt::CaseInsensitive)) {
+        if (entry->isDir() &&
+            m_extraFolders.contains(entry->name(), Qt::CaseInsensitive)) {
           return CheckReturn::VALID;
         }
       }

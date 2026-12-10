@@ -14,6 +14,7 @@
 #include "iplugingame.h"
 #include "iuserinterface.h"
 #include "messagedialog.h"
+#include "modinforegular.h"
 #include "modlistsortproxy.h"
 #include "modrepositoryfileinfo.h"
 #include "nexusauthors.h"
@@ -28,7 +29,6 @@
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 #include "shared/util.h"
-#include "modinforegular.h"
 #include "spawn.h"
 #include "syncoverwritedialog.h"
 #include "thread_utils.h"
@@ -166,9 +166,9 @@ OrganizerCore::OrganizerCore(Settings& settings)
 // first header read finds them in the system cache.
 void OrganizerCore::startStartupPrefetch()
 {
-  const QString mods      = m_Settings.paths().mods();
-  const QString downloads = m_Settings.paths().downloads();
-  const QString overwrite = m_Settings.paths().overwrite();
+  const QString mods        = m_Settings.paths().mods();
+  const QString downloads   = m_Settings.paths().downloads();
+  const QString overwrite   = m_Settings.paths().overwrite();
   const std::size_t threads = m_Settings.refreshThreadCount();
 
   m_StartupPrefetch = MOShared::startSafeThread([=, this] {
@@ -203,7 +203,8 @@ void OrganizerCore::startStartupPrefetch()
             // the header and the record groups ESP::File looks at come first
             std::vector<char> buffer(64 * 1024);
             DWORD read = 0;
-            ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr);
+            ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read,
+                     nullptr);
             CloseHandle(h);
           }
         },
@@ -1462,9 +1463,9 @@ QString OrganizerCore::pluginListFilesState() const
   // the contents, not the times: bsplugins rewrites lockedorder.txt with the same
   // contents on each of its refreshes
   QString state = m_CurrentProfile->name();
-  for (const QString& path :
-       {m_CurrentProfile->getPluginsFileName(), m_CurrentProfile->getLoadOrderFileName(),
-        m_CurrentProfile->getLockedOrderFileName()}) {
+  for (const QString& path : {m_CurrentProfile->getPluginsFileName(),
+                              m_CurrentProfile->getLoadOrderFileName(),
+                              m_CurrentProfile->getLockedOrderFileName()}) {
     QFile file(path);
     const QByteArray hash =
         file.open(QIODevice::ReadOnly)
@@ -1566,7 +1567,8 @@ void OrganizerCore::updateModsInDirectoryStructure(
   activateModsPluginsAndArchives(modInfo);
 }
 
-void OrganizerCore::addModsFilesToStructure(const QMap<unsigned int, ModInfo::Ptr>& modInfo)
+void OrganizerCore::addModsFilesToStructure(
+    const QMap<unsigned int, ModInfo::Ptr>& modInfo)
 {
   std::vector<DirectoryRefresher::EntryInfo> entries;
 
@@ -2004,8 +2006,8 @@ std::vector<std::optional<SortedFile>> snapshotOrigins(const FileRegister& files
   std::vector<std::optional<SortedFile>> result(files.highestCount());
   for (FileIndex i = 0; i < result.size(); ++i) {
     if (const FileEntryPtr file = files.getFile(i)) {
-      SortedFile s{file->getOrigin(), file->getArchive().name(),
-                   file->getArchive().order(), {}};
+      SortedFile s{
+          file->getOrigin(), file->getArchive().name(), file->getArchive().order(), {}};
       for (const auto& alt : file->getAlternatives()) {
         s.alternatives.emplace_back(alt.originID(), alt.archive().name(),
                                     alt.archive().order());
@@ -2107,7 +2109,7 @@ void OrganizerCore::modStatusChanged(QList<unsigned int> index)
       for (unsigned int i = 0; i < m_CurrentProfile->numMods(); ++i) {
         ModInfo::Ptr modInfo = ModInfo::getByIndex(i);
         // priorities in the directory structure are one higher because data is 0
-        const int priority     = m_CurrentProfile->getModPriority(i) + 1;
+        const int priority      = m_CurrentProfile->getModPriority(i) + 1;
         const std::wstring name = ToWString(modInfo->name());
         if (m_DirectoryStructure->originExists(name)) {
           FilesOrigin& origin = m_DirectoryStructure->getOriginByName(name);
@@ -2164,7 +2166,8 @@ void OrganizerCore::modStatusChanged(QList<unsigned int> index)
         for (const auto& modInfo : modsToEnable) {
           const std::wstring name = ToWString(modInfo->name());
           if (m_DirectoryStructure->originExists(name)) {
-            for (const auto& file : m_DirectoryStructure->getOriginByName(name).getFiles()) {
+            for (const auto& file :
+                 m_DirectoryStructure->getOriginByName(name).getFiles()) {
               if (file && fileRegister->getFile(file->getIndex()) == file) {
                 file->sortOrigins();
               }
@@ -2199,7 +2202,8 @@ void OrganizerCore::modStatusChanged(QList<unsigned int> index)
       listsFresh = activated && !archiveFilesAtRoot;
     }
 
-    static const bool verify = qEnvironmentVariableIntValue("MO2_VERIFY_TOGGLE_SORT") == 1;
+    static const bool verify =
+        qEnvironmentVariableIntValue("MO2_VERIFY_TOGGLE_SORT") == 1;
     if (verify && !otherOriginsMoved) {
       auto* const fileRegister = m_DirectoryStructure->getFileRegister().get();
       const auto partial       = snapshotOrigins(*fileRegister);
@@ -2214,7 +2218,8 @@ void OrganizerCore::modStatusChanged(QList<unsigned int> index)
       log::info("toggle sort check: {} files sorted, {} of {} differ from a full sort, "
                 "lists {}",
                 touchedFiles.size(), different, full.size(),
-                !listsAffected ? "untouched" : (listsFresh ? "refreshed once" : "refreshed"));
+                !listsAffected ? "untouched"
+                               : (listsFresh ? "refreshed once" : "refreshed"));
     }
 
     // what the second refresh would have given
@@ -2239,7 +2244,8 @@ void OrganizerCore::modStatusChanged(QList<unsigned int> index)
                 once.size(), once == again);
       if (once != again) {
         const QSet<QString> a(once.begin(), once.end()), b(again.begin(), again.end());
-        log::info("  only after one refresh: {}", QStringList((a - b).values()).join("; "));
+        log::info("  only after one refresh: {}",
+                  QStringList((a - b).values()).join("; "));
         log::info("  only after two: {}", QStringList((b - a).values()).join("; "));
       }
     }

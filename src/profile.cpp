@@ -17,8 +17,8 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "atomicwritefile.h"
 #include "profile.h"
+#include "atomicwritefile.h"
 
 #include "filesystemutilities.h"
 #include "game_features.h"

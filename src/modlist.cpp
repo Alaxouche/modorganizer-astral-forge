@@ -393,7 +393,8 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
                    ? tr("Not read yet: right-click > Check Bug Reports on Nexus")
                    : QVariant();
       }
-      const QString when = QLocale().toString(checked.toLocalTime(), QLocale::ShortFormat);
+      const QString when =
+          QLocale().toString(checked.toLocalTime(), QLocale::ShortFormat);
       if (modInfo->bugReports() == -1) {
         return tr("The author turned bug reports off\nRead on %1").arg(when);
       }
@@ -823,7 +824,7 @@ bool ModList::undoMove()
   QModelIndexList indices;
   for (std::size_t i = 0; i < mods.size(); ++i) {
     const auto& [index, priority] = mods[i];
-    int newPriority = priority;
+    int newPriority               = priority;
     m_Profile->setModPriority(index, newPriority);
     const int now = m_Profile->getModPriority(index);
     if (now != oldPriorities[i]) {
