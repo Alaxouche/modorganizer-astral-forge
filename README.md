@@ -216,6 +216,18 @@ Every attribute and search call on 49,612 paths (in mods, in no mod, real files 
 Data, folders, wildcards, 8.3 forms, streams, trailing dots and spaces, `.` and `..`)
 answers byte for byte as forge.2 did.
 
+## Credits
+
+usvfs is the work of Sebastian Herbord and the ModOrganizer2 team.
+
+Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs), found and
+reported the bugs fixed by the last five items of point 6: the Event handle leaked by
+each thread, paths through 8.3 aliases, a process ending itself, dead processes left in
+the process list, and `FindFirstFileExW` on `\\?\` paths. The fixes here were written
+from those reports; no code of Faster USVFS is in this build. The earlier Atral usvfs
+builds (atral.3 to atral.10, November 2026) were based on Faster USVFS; this build
+replaced them and starts from the official usvfs only.
+
 ## Build
 
 As the official usvfs: `cmake`, vcpkg, Visual Studio 2022. For example:
