@@ -115,7 +115,7 @@ public:
 
     /**
      * @return true if the hold list of contents is empty, false otherwise.
- */
+     */
     bool empty() const { return m_Contents.empty(); }
 
     /**

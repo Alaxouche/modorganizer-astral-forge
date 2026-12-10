@@ -120,7 +120,7 @@ public:
    * @todo ensure this view works without a profile set,
    * otherwise there are
    *intransparent dependencies on the initialisation order
- **/
+   **/
   ModList(PluginContainer* pluginContainer, OrganizerCore* parent);
 
   ~ModList();

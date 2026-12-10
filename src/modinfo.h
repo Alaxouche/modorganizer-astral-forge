@@ -157,7 +157,7 @@ public:  // Static functions:
    * @brief Retrieve the number of mods.
    *
    * @return the number of mods.
- */
+   */
   static unsigned int getNumMods();
 
   /**
@@ -380,7 +380,7 @@ public:  // IModInterface implementations / Re-declaration
 
   /**
    * @return the absolute path to the file that was used to install this mod.
- */
+   */
   virtual QString installationFile() const = 0;
 
   /**
@@ -848,7 +848,7 @@ public:  // Methods after this do not come from IModInterface:
 
   /**
    * @return an indicator if and how this mod should be highlighted in the UI.
- */
+   */
   virtual int getHighlight() const { return HIGHLIGHT_NONE; }
 
   /**
@@ -1033,12 +1033,12 @@ public:  // Nexus stuff
 
   /**
    * @brief Get the last time nexus was checked for file updates on this mod.
- */
+   */
   virtual QDateTime getLastNexusUpdate() const = 0;
 
   /**
    * @brief Sets the last time nexus was checked for file updates on this mod.
- */
+   */
   virtual void setLastNexusUpdate(QDateTime time) = 0;
 
   /**
