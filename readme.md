@@ -130,6 +130,8 @@ Mod Organizer 2 is the work of its authors and contributors; see the upstream RE
 
 The permanent deletion, proposed install name and hidden LOOT button take ideas from the ModdingLinked and Senjay forks of MO2. They were written again for this fork, and no code was copied.
 
+The [usvfs build](https://github.com/Alaxouche/modorganizer-atral-forge/tree/usvfs-atral-forge) shipped with this fork fixes five bugs reported by Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs): the Event handle leaked by each thread, paths through 8.3 aliases, a process ending itself, dead processes left in the process list, and `\\?\` searches. The fixes were written again from those reports; no code was copied.
+
 Code taken from other forks and pull requests, under the same license:
 
 - [ModOrganizer2/modorganizer#2450](https://github.com/ModOrganizer2/modorganizer/pull/2450): disabled locked plugins are not placed;
