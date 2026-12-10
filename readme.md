@@ -235,6 +235,8 @@ Some features take ideas from other projects. They were written again for this f
 - MO2 Author Column by MaskPlague (author column);
 - MO2 Improved and Hide Pointless Files (right pane tab order, SKSE logs tab, files no game reads).
 
+The [usvfs build](https://github.com/Alaxouche/modorganizer-atral-forge/tree/usvfs-atral-forge) shipped with this fork fixes five bugs reported by Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs): the Event handle leaked by each thread, paths through 8.3 aliases, a process ending itself, dead processes left in the process list, and `\\?\` searches. The fixes were written again from those reports; no code was copied.
+
 Code taken from other forks and pull requests, under the same license:
 
 - [ModOrganizer2/modorganizer#2450](https://github.com/ModOrganizer2/modorganizer/pull/2450): disabled locked plugins are not placed;
