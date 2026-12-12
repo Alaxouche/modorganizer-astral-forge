@@ -775,6 +775,11 @@ public:
   QStringList pointlessPatterns() const;
   void setPointlessPatterns(const QStringList& patterns);
 
+  // adds to a list written in the settings the patterns the default list gained
+  // since, once each; a written list is otherwise left as it is
+  //
+  void addNewPointlessPatterns();
+
   // filter widget options
   //
   MOBase::FilterWidget::Options filterOptions() const;

@@ -945,6 +945,20 @@ InstallationResult InstallationManager::install(const QString& fileName,
             if (idx != UINT_MAX) {
               ModInfo::Ptr info = ModInfo::getByIndex(idx);
               info->setRepository(repository);
+
+              // these installers extract the files themselves: the files no game
+              // reads are deleted from the mod folder afterwards
+              if (installResult.result() == IPluginInstaller::RESULT_SUCCESS &&
+                  Settings::instance().interface().skipPointlessFiles()) {
+                const QStringList skipped = pointlessfiles::pruneFolder(
+                    info->absolutePath(),
+                    pointlessfiles::current(
+                        Settings::instance().interface().pointlessPatterns()));
+                if (!skipped.isEmpty()) {
+                  log::info("deleted {} file(s) no game reads: {}", skipped.size(),
+                            skipped.join(", "));
+                }
+              }
             }
           }
         }

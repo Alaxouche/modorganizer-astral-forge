@@ -1,4 +1,8 @@
 #include "pointlessfiles.h"
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
 #include <ifiletree.h>
 #include <mutex>
 #include <set>
@@ -11,8 +15,10 @@ namespace pointlessfiles
 QStringList defaultPatterns()
 {
   // only names no game reads: Skyrim reads Interface\credits.txt, so credits and the
-  // other common words are matched at the root of the mod only
-  return {"readme*.{txt,md,rtf,pdf,htm,html,url}",
+  // other common words are matched at the root of the mod only. No game reads
+  // Markdown, so every .md file goes.
+  return {"*.md",
+          "readme*.{txt,md,rtf,pdf,htm,html,url}",
           "read me*.{txt,md,rtf,pdf,htm,html}",
           "read_me*.{txt,md,rtf,pdf,htm,html}",
           "*{_, ,-}readme.{txt,md,rtf,pdf,htm,html}",
@@ -287,6 +293,67 @@ QStringList prune(const std::shared_ptr<IFileTree>& tree, const Matcher& m)
   }
 
   removeEmpty(tree, touched);
+  return removed;
+}
+
+QStringList pruneFolder(const QString& folder, const Matcher& m)
+{
+  QStringList removed;
+  const QDir root(folder);
+  if (m.empty() || !root.exists()) {
+    return removed;
+  }
+
+  QStringList files, folders;
+  std::size_t kept = 0;
+  for (const QFileInfo& e : root.entryInfoList(QDir::Dirs | QDir::Files | QDir::Hidden |
+                                               QDir::System | QDir::NoDotAndDotDot)) {
+    if (e.isDir() && m.matchesRootFolder(e.fileName())) {
+      folders.append(e.fileName());
+    }
+  }
+  QDirIterator it(folder, QDir::Files | QDir::Hidden | QDir::System,
+                  QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    it.next();
+    const QString rel = root.relativeFilePath(it.filePath());
+    const QString top = rel.section('/', 0, 0);
+    if (rel.contains('/') && folders.contains(top)) {
+      continue;
+    }
+    if (m.matchesFile(rel)) {
+      files.append(rel);
+    } else {
+      ++kept;
+    }
+  }
+
+  if (kept == 0) {
+    // a mod made of documents only is kept as it is
+    return removed;
+  }
+
+  std::set<QString> touched;
+  for (const QString& rel : files) {
+    if (QFile::remove(root.absoluteFilePath(rel))) {
+      removed.append(rel);
+      for (QString p = QFileInfo(rel).path(); p != "." && !p.isEmpty();
+           p         = QFileInfo(p).path()) {
+        touched.insert(p);
+      }
+    }
+  }
+  for (const QString& name : folders) {
+    if (QDir(root.absoluteFilePath(name)).removeRecursively()) {
+      removed.append(name + "/");
+    }
+  }
+
+  // deepest first, so a parent is empty once its children are gone
+  for (auto p = touched.rbegin(); p != touched.rend(); ++p) {
+    root.rmdir(*p);
+  }
+
   return removed;
 }
 

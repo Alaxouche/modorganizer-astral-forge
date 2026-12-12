@@ -53,6 +53,11 @@ const Matcher& current(const QStringList& patterns);
 // Returns the paths removed.
 QStringList prune(const std::shared_ptr<MOBase::IFileTree>& tree, const Matcher& m);
 
+// the same on a folder on the disk, for installers that extract the files themselves:
+// deletes the matching files and folders of the folder, and the folders they leave
+// empty. Returns the paths removed, relative to the folder.
+QStringList pruneFolder(const QString& folder, const Matcher& m);
+
 }  // namespace pointlessfiles
 
 #endif  // MODORGANIZER_POINTLESSFILES_INCLUDED
