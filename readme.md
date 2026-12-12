@@ -20,7 +20,7 @@ Most of this branch is ported from the 2.5.2 branch.
 - The version resource says 2.5.3 beta 12 with the prerelease flag, as the official beta does, so plugins and the update checks see the official version. The window title, the about dialog, the exe description and the first log line say "Atral Forge Version". The about dialog and the log also give the git revision of the build.
 - Nothing changes in uibase or in the plugin API.
 - The official usvfs works. Two launch optimizations use functions that the official usvfs does not have (`usvfsVirtualLinkDirectoryListing` and `usvfsVirtualLinkReserve`). MO2 looks them up at run time and, when they are missing, builds the VFS the official way.
-- New settings are stored in `ModOrganizer.ini` under `[Settings]`: `install_mod_name` and `window_icon`.
+- New settings are stored in `ModOrganizer.ini` under `[Settings]`: `install_mod_name`, `window_icon`, `skip_pointless_files`, `ignore_pointless_conflicts`, `pointless_patterns` and `pointless_patterns_rev`.
 
 ## Benchmark
 
@@ -61,6 +61,7 @@ Times are from the 3,600 mod list on the 2.5.2 branch, where these changes were 
 - **Folder reading buffers.** Each thread that reads mod folders kept a 1 MiB buffer per level of depth for as long as MO2 runs, about 100 MB for ten threads. The buffers are 64 KiB; a folder that does not fit is read in more calls.
 - **VFS from the walk.** The walk that records the folder times also lists the files, and gives these listings to usvfs (`usvfsVirtualLinkDirectoryListing`) instead of letting usvfs read every mod folder again. The walk runs on up to 8 threads. VFS build: 11.7-12.1 s to 7.9-8.3 s.
 - **VFS tree size.** usvfs keeps the tree in shared memory that starts at 4 MiB and is doubled, with a full copy of the tree, each time it is full: six times for 400,000 entries. MO2 now sizes it once before linking, from the file counts of the directory structure (`usvfsVirtualLinkReserve`). The log line of the build says whether the tree was sized ahead.
+- **Before launching.** A program of the game folder (the game, its launchers, the script extender loader) is not started without a question when enabled plugins need a master that is missing or disabled, and no program run through the VFS when `usvfs_stats.enable` (the usvfs hook counters, which slow the game) is next to the exe.
 
 ### Several Mod Organizer installations
 
@@ -72,6 +73,9 @@ Times are from the 3,600 mod list on the 2.5.2 branch, where these changes were 
 - **Permanent deletion.** Removing mods or downloads asks whether to use the Recycle Bin (the default) or delete them permanently, which is much faster for large mods. The choice is asked every time. `IModList::removeMod` still uses the Recycle Bin.
 - **Proposed mod name.** Settings > General > "Name proposed when installing": the mod page title (the default), the file title, or both. The name of an installed mod that a download updates still wins.
 - **Window icon.** Settings > General > Window icon sets an `.ico`, `.png` or `.svg` file as the icon of every Mod Organizer window and its taskbar button, to tell installations apart. The file is copied into the instance folder as `window_icon.<ext>`. A button pinned to the taskbar shows the icon of its shortcut, not the one of the window, so the shortcut pinned for this exe gets the icon too (a `.png` or `.svg` is also written as `window_icon.taskbar.ico` for it); "Default" gives it the icon of the exe back. Instances that share one exe share its pinned button.
+- **Files no game reads.** Readmes, licences, changelogs, every Markdown (`.md`) file, docs and third-party folders are left out of installations and of the conflict counts; installers that extract the files themselves (such as OMOD) have them deleted from the mod folder afterwards. Settings > General edits the patterns. From the 2.5.2 line.
+- **Removing them from the installed mods.** Tools > "Remove Files No Game Reads From the Mods..." looks for them in every mod on several threads, lists them by mod and moves them to the Recycle Bin once confirmed (`meta.ini` stays, and so do mods made of such files only).
+- **Many small files.** A mod of 1,000 files or more, 1 MiB each or less on average, is extracted by four readers of the archive at once, each with a share of the files: its time goes into creating the files (about 1 ms each with an antivirus), which then overlaps. 30,000 files of 3 KB: 25-35 s to 11 s from a zip, 31-34 s to 13 s from a solid 7z. Other archives, and archives that cannot be opened a second time, are extracted once as before.
 - **LOOT button.** Hidden when the game has no sort mechanism.
 - **Undo moves.** Ctrl+Z, or "Undo last move" in the context menu, puts the mods of the last move made in the list (drag and drop, send to, Ctrl+Up/Down) back where they were, up to 50 moves back. Moves made by plugins are not undone; changing profile clears the moves.
 - **Pause and resume all.** The download list's context menu has "Pause N Downloads" and "Resume N Paused Downloads", shown when some downloads are running or paused.
