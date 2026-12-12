@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #define INSTALLATIONMANAGER_H
 
 #include <archive/archive.h>
+#include <optional>
 #include <uibase/errorcodes.h>
 #include <uibase/guessedvalue.h>
 #include <uibase/ifiletree.h>
@@ -342,6 +343,11 @@ private:
   bool extractFiles(QString extractPath, QString title, bool showFilenames,
                     bool silent);
 
+  // extractFiles() with several readers of the archive, for many small files; nothing
+  // when the archive is not such, or cannot be opened again
+  std::optional<bool> extractInParallel(const QString& extractPath,
+                                        const QString& title);
+
 private:
   // The plugin container, mostly to check if installer are enabled or not.
   const PluginContainer* m_PluginContainer;
@@ -357,6 +363,9 @@ private:
   std::unique_ptr<Archive> m_ArchiveHandler;
   QString m_CurrentFile;
   QString m_Password;
+
+  // the archive opened, for extractInParallel()
+  QString m_ArchivePath;
 
   // Map from entries in the tree that is used by the installer and absolute
   // paths to temporary files.
