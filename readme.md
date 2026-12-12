@@ -102,12 +102,14 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **VFS tree size.** usvfs keeps the tree in shared memory that starts at 4 MiB and is doubled, with a full copy of the tree, each time it is full: six times for 400,000 entries. MO2 now sizes it once before linking, from the file counts of the directory structure (`usvfsVirtualLinkReserve`). VFS build: 5.4-5.9 s to 3.6-3.9 s on the benchmark copy.
 - **INI tweaks.** `initweaks.ini` is rebuilt at every launch, and each mod's `meta.ini` was parsed again for its tweaks (2 to 5 s per launch). The tweaks now come from the `meta.ini` cache.
 - **Responsiveness.** The window keeps processing events every 50 ms while the VFS is linked, instead of every 10 mappings.
+- **Before launching.** A program of the game folder (the game, its launchers, the script extender loader) is not started without a question when enabled plugins need a master that is missing or disabled, and no program run through the VFS when `usvfs_stats.enable` (the usvfs hook counters, which slow the game) is next to the exe.
 
 ### Installing and removing mods
 
 - **Refresh after an installation.** Only the installed mod, new folders, foreign mods and overwrite are read again, instead of every mod (1.8-2.9 s on the UI thread).
 - **Replacing a mod.** The old folder is moved at once into `mo2-deleting`, next to the mods folder, and deleted on another thread. A large mod took 3.7 s on the UI thread.
 - **Silent extraction.** It runs on a pool thread while the window keeps painting. Before, `QFuture::waitForFinished` ran it on the UI thread (11 s for one installer).
+- **Many small files.** A mod of 1,000 files or more, 1 MiB each or less on average, is extracted by four readers of the archive at once, each with a share of the files: its time goes into creating the files (about 1 ms each with an antivirus), which then overlaps. 30,000 files of 3 KB: 25-35 s to 11 s from a zip, 31-34 s to 13 s from a solid 7z. Other archives, and archives that cannot be opened a second time, are extracted once as before.
 - **`meta.ini` writes.** Plugin settings, Nexus dates and file status no longer write `meta.ini` at once (each write syncs the file to disk). The mod is marked changed and the periodic save writes it within 5 s.
 
 ### Memory
@@ -148,6 +150,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 
 - **Proposed mod name.** Settings > General > "Name proposed when installing": the mod page title (the default), the file title, or both. The name of an installed mod that a download updates still wins.
 - **Files no game reads.** Readmes, licences, changelogs, every Markdown (`.md`) file, docs and third-party folders are left out of installations and of the conflict counts. Installers that extract the files themselves (such as OMOD) have them deleted from the mod folder afterwards. The patterns can be edited; `*.md` is added once to a list already written in the settings.
+- **Removing them from the installed mods.** Tools > "Remove Files No Game Reads From the Mods..." looks for them in every mod on several threads, lists them by mod and moves them to the Recycle Bin once confirmed (`meta.ini` stays, and so do mods made of such files only).
 - **po3 configuration folders.** `BaseObjectSwapper`, `KeywordItemDistributor`, `AnimObjectSwapper` and `CraftingRecipeDistributor` count as game data for the Skyrim games, so a mod holding only such a folder is no longer flagged.
 - **Never hooked.** `nvngx_update.exe` is always in the executable blacklist, so the VFS is never injected into it.
 
