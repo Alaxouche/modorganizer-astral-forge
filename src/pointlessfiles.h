@@ -53,9 +53,17 @@ const Matcher& current(const QStringList& patterns);
 // Returns the paths removed.
 QStringList prune(const std::shared_ptr<MOBase::IFileTree>& tree, const Matcher& m);
 
-// the same on a folder on the disk, for installers that extract the files themselves:
-// deletes the matching files and folders of the folder, and the folders they leave
-// empty. Returns the paths removed, relative to the folder.
+// the same on a folder on the disk, for installers that extract the files themselves
+// and for the mods already installed: the matching files and root folders of the
+// folder, relative to it, folders ending with '/'. meta.ini is never one of them, and
+// nothing is found in a folder made of such files only.
+QStringList findInFolder(const QString& folder, const Matcher& m);
+
+// removes the folders of the given paths, relative to the folder, that are left empty
+void removeEmptyFolders(const QString& folder, const QStringList& removed);
+
+// deletes what findInFolder() finds, and the folders it leaves empty. Returns the paths
+// removed, relative to the folder.
 QStringList pruneFolder(const QString& folder, const Matcher& m);
 
 }  // namespace pointlessfiles

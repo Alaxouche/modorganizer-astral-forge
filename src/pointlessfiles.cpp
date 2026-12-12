@@ -296,33 +296,37 @@ QStringList prune(const std::shared_ptr<IFileTree>& tree, const Matcher& m)
   return removed;
 }
 
-QStringList pruneFolder(const QString& folder, const Matcher& m)
+QStringList findInFolder(const QString& folder, const Matcher& m)
 {
-  QStringList removed;
+  QStringList found;
   const QDir root(folder);
   if (m.empty() || !root.exists()) {
-    return removed;
+    return found;
   }
 
-  QStringList files, folders;
-  std::size_t kept = 0;
-  for (const QFileInfo& e : root.entryInfoList(QDir::Dirs | QDir::Files | QDir::Hidden |
+  QStringList folders;
+  for (const QFileInfo& e : root.entryInfoList(QDir::Dirs | QDir::Hidden |
                                                QDir::System | QDir::NoDotAndDotDot)) {
-    if (e.isDir() && m.matchesRootFolder(e.fileName())) {
+    if (m.matchesRootFolder(e.fileName())) {
       folders.append(e.fileName());
     }
   }
+
+  std::size_t kept = 0;
   QDirIterator it(folder, QDir::Files | QDir::Hidden | QDir::System,
                   QDirIterator::Subdirectories);
   while (it.hasNext()) {
     it.next();
     const QString rel = root.relativeFilePath(it.filePath());
-    const QString top = rel.section('/', 0, 0);
-    if (rel.contains('/') && folders.contains(top)) {
+    if (rel.compare("meta.ini", Qt::CaseInsensitive) == 0) {
+      // written by Mod Organizer, not part of the mod
+      continue;
+    }
+    if (rel.contains('/') && folders.contains(rel.section('/', 0, 0))) {
       continue;
     }
     if (m.matchesFile(rel)) {
-      files.append(rel);
+      found.append(rel);
     } else {
       ++kept;
     }
@@ -330,30 +334,49 @@ QStringList pruneFolder(const QString& folder, const Matcher& m)
 
   if (kept == 0) {
     // a mod made of documents only is kept as it is
-    return removed;
+    return {};
   }
 
-  std::set<QString> touched;
-  for (const QString& rel : files) {
-    if (QFile::remove(root.absoluteFilePath(rel))) {
-      removed.append(rel);
-      for (QString p = QFileInfo(rel).path(); p != "." && !p.isEmpty();
-           p         = QFileInfo(p).path()) {
-        touched.insert(p);
-      }
-    }
-  }
   for (const QString& name : folders) {
-    if (QDir(root.absoluteFilePath(name)).removeRecursively()) {
-      removed.append(name + "/");
+    found.append(name + "/");
+  }
+  return found;
+}
+
+void removeEmptyFolders(const QString& folder, const QStringList& removed)
+{
+  const QDir root(folder);
+  std::set<QString> touched;
+  for (QString rel : removed) {
+    if (rel.endsWith('/')) {
+      rel.chop(1);
+    }
+    for (QString p = QFileInfo(rel).path(); p != "." && !p.isEmpty();
+         p         = QFileInfo(p).path()) {
+      touched.insert(p);
     }
   }
 
-  // deepest first, so a parent is empty once its children are gone
+  // deepest first, so a parent is empty once its children are gone; rmdir leaves a
+  // folder that still holds something
   for (auto p = touched.rbegin(); p != touched.rend(); ++p) {
     root.rmdir(*p);
   }
+}
 
+QStringList pruneFolder(const QString& folder, const Matcher& m)
+{
+  const QDir root(folder);
+  QStringList removed;
+  for (const QString& rel : findInFolder(folder, m)) {
+    const bool ok = rel.endsWith('/')
+                        ? QDir(root.absoluteFilePath(rel)).removeRecursively()
+                        : QFile::remove(root.absoluteFilePath(rel));
+    if (ok) {
+      removed.append(rel);
+    }
+  }
+  removeEmptyFolders(folder, removed);
   return removed;
 }
 

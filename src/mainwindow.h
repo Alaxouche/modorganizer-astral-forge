@@ -210,6 +210,9 @@ private:
 
   void updateToolbarMenu();
   void updateToolMenu();
+
+  // moves the files no game reads of the installed mods to the Recycle Bin
+  void removePointlessFiles();
   void updateModPageMenu();
   void updateViewMenu();
 
