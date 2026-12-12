@@ -59,6 +59,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "organizercore.h"
 #include "overwriteinfodialog.h"
 #include "pluginlist.h"
+#include "pointlessfiles.h"
 #include "previewdialog.h"
 #include "previewgenerator.h"
 #include "problemsdialog.h"
@@ -162,6 +163,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QWebEngineProfile>
 #include <QWhatsThis>
 #include <QWidgetAction>
+#include <QtConcurrent/QtConcurrentRun>
+#include <atomic>
+#include <thread>
 
 #include <QDebug>
 #include <QtGlobal>
@@ -1611,6 +1615,160 @@ void MainWindow::updateToolMenu()
       registerPluginTool(submenuMap[submenuKey].front().second);
     }
   }
+
+  // tools of Mod Organizer itself
+  ui->actionTool->menu()->addSeparator();
+  ui->actionTool->menu()->addAction(tr("Remove Files No Game Reads From the Mods..."),
+                                    [this] {
+                                      removePointlessFiles();
+                                    });
+}
+
+void MainWindow::removePointlessFiles()
+{
+  const pointlessfiles::Matcher& matcher = pointlessfiles::current(
+      m_OrganizerCore.settings().interface().pointlessPatterns());
+
+  struct Mod
+  {
+    QString name;
+    QString path;
+    QStringList found;
+  };
+  std::vector<Mod> mods;
+  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+    const ModInfo::Ptr mod = ModInfo::getByIndex(i);
+    if (mod->isSeparator() || mod->isForeign() || mod->isOverwrite() ||
+        mod->isBackup()) {
+      continue;
+    }
+    mods.push_back({mod->name(), mod->absolutePath(), {}});
+  }
+
+  // the mods are read on several threads (QtConcurrent::map would need the Qt
+  // Concurrent library, which the exe does not link)
+  QProgressDialog progress(tr("Looking for files no game reads in the mods..."),
+                           tr("Cancel"), 0, static_cast<int>(mods.size()), this);
+  progress.setWindowModality(Qt::WindowModal);
+  progress.setMinimumDuration(300);
+
+  std::atomic<std::size_t> next{0}, done{0};
+  std::atomic<bool> cancel{false};
+  const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+  std::vector<QFuture<void>> workers;
+  for (unsigned t = 0; t < threads; ++t) {
+    workers.push_back(QtConcurrent::run([&] {
+      for (std::size_t i = next++; i < mods.size() && !cancel; i = next++) {
+        mods[i].found = pointlessfiles::findInFolder(mods[i].path, matcher);
+        ++done;
+      }
+    }));
+  }
+
+  auto running = [&] {
+    return std::any_of(workers.begin(), workers.end(), [](const QFuture<void>& f) {
+      return !f.isFinished();
+    });
+  };
+  while (running()) {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    progress.setValue(static_cast<int>(done.load()));
+    if (progress.wasCanceled()) {
+      cancel = true;
+    }
+    QThread::msleep(15);
+  }
+  for (auto& f : workers) {
+    f.waitForFinished();
+  }
+  progress.reset();
+  if (cancel) {
+    return;
+  }
+
+  int files = 0, withFiles = 0;
+  QStringList details;
+  for (const Mod& mod : mods) {
+    if (mod.found.isEmpty()) {
+      continue;
+    }
+    files += mod.found.size();
+    ++withFiles;
+    details.append(mod.name + ": " + mod.found.join(", "));
+  }
+
+  if (files == 0) {
+    QMessageBox::information(
+        this, tr("Files no game reads"),
+        tr("No mod holds files matching the patterns of Settings > General."));
+    return;
+  }
+
+  QMessageBox box(QMessageBox::Question, tr("Files no game reads"),
+                  tr("%1 file(s) or folder(s) in %2 mod(s) match the patterns of the "
+                     "files no game reads (Settings > General). Move them to the "
+                     "Recycle Bin?")
+                      .arg(files)
+                      .arg(withFiles),
+                  QMessageBox::Cancel, this);
+  box.setInformativeText(tr("Mods made of such files only are left as they are. A "
+                            "modlist installer such as Wabbajack puts them back when "
+                            "it installs the list again."));
+  box.setDetailedText(details.join("\n"));
+  QPushButton* remove =
+      box.addButton(tr("Move to the Recycle Bin"), QMessageBox::AcceptRole);
+  box.setDefaultButton(QMessageBox::Cancel);
+  box.exec();
+  if (box.clickedButton() != remove) {
+    return;
+  }
+
+  QStringList paths;
+  for (const Mod& mod : mods) {
+    const QDir root(mod.path);
+    for (QString rel : mod.found) {
+      if (rel.endsWith('/')) {
+        rel.chop(1);
+      }
+      paths.append(QDir::toNativeSeparators(root.absoluteFilePath(rel)));
+    }
+  }
+
+  // one shell operation for all of them
+  if (!shellDelete(paths, true, this)) {
+    const auto e = ::GetLastError();
+    log::error("moving {} files no game reads to the Recycle Bin failed (error {})",
+               paths.size(), static_cast<unsigned long>(e));
+  }
+
+  int removed = 0;
+  for (const Mod& mod : mods) {
+    if (mod.found.isEmpty()) {
+      continue;
+    }
+    QStringList gone;
+    const QDir root(mod.path);
+    for (const QString& rel : mod.found) {
+      if (!QFileInfo::exists(root.absoluteFilePath(rel))) {
+        gone.append(rel);
+      }
+    }
+    removed += gone.size();
+    pointlessfiles::removeEmptyFolders(mod.path, gone);
+    if (!gone.isEmpty()) {
+      log::info("removed {} file(s) no game reads from '{}': {}", gone.size(), mod.name,
+                gone.join(", "));
+    }
+  }
+
+  if (removed != files) {
+    QMessageBox::warning(this, tr("Files no game reads"),
+                         tr("%1 of %2 could not be removed; see the log.")
+                             .arg(files - removed)
+                             .arg(files));
+  }
+
+  m_OrganizerCore.refresh();
 }
 
 void MainWindow::registerModPage(IPluginModPage* modPage)
