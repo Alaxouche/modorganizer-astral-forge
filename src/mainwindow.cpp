@@ -280,6 +280,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   if (!settings.interface().windowIcon().isEmpty()) {
     // the icon chosen in the settings, for this window and the ones opened later
     GeneralSettingsTab::applyWindowIcon(settings);
+    GeneralSettingsTab::applyPinnedIcon(settings);
   }
   languageChange(settings.interface().language());
   ui->statusBar->setup(ui, settings);

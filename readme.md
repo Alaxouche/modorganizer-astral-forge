@@ -147,7 +147,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 ### Installation
 
 - **Proposed mod name.** Settings > General > "Name proposed when installing": the mod page title (the default), the file title, or both. The name of an installed mod that a download updates still wins.
-- **Files no game reads.** Readmes, licences, changelogs, docs and third-party folders are left out of simple installations and of the conflict counts. The patterns can be edited.
+- **Files no game reads.** Readmes, licences, changelogs, every Markdown (`.md`) file, docs and third-party folders are left out of installations and of the conflict counts. Installers that extract the files themselves (such as OMOD) have them deleted from the mod folder afterwards. The patterns can be edited; `*.md` is added once to a list already written in the settings.
 - **po3 configuration folders.** `BaseObjectSwapper`, `KeywordItemDistributor`, `AnimObjectSwapper` and `CraftingRecipeDistributor` count as game data for the Skyrim games, so a mod holding only such a folder is no longer flagged.
 - **Never hooked.** `nvngx_update.exe` is always in the executable blacklist, so the VFS is never injected into it.
 
@@ -155,7 +155,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 
 - **Themed title bars.** Every top-level window of the process, plugin windows included, gets a title bar in its palette's colors (Windows 11; Windows 10 only turns it dark).
 - **Readable dialog buttons.** The command link buttons of task dialogs use the theme's text color on dark themes, instead of a dark blue.
-- **Window icon.** Settings > General > Window icon sets an `.ico`, `.png` or `.svg` file as the icon of every Mod Organizer window and its taskbar button, to tell installations apart. The file is copied into the instance folder as `window_icon.<ext>`.
+- **Window icon.** Settings > General > Window icon sets an `.ico`, `.png` or `.svg` file as the icon of every Mod Organizer window and its taskbar button, to tell installations apart. The file is copied into the instance folder as `window_icon.<ext>`. A button pinned to the taskbar shows the icon of its shortcut, not the one of the window, so the shortcut pinned for this exe gets the icon too (a `.png` or `.svg` is also written as `window_icon.taskbar.ico` for it); "Default" gives it the icon of the exe back. Instances that share one exe share its pinned button.
 - **LOOT button.** Hidden when the game has no sort mechanism.
 
 Settings > Theme turns the themed title bars and dialog buttons off.
@@ -204,7 +204,7 @@ Upstream commits made after 2.5.2 that apply without a uibase or plugin API chan
 
 ### Settings and data added
 
-`ModOrganizer.ini`, section `[Settings]`: `install_mod_name`, `window_icon`, `main_tabs_order`, `main_tabs_hidden`, `download_status_filter`, `skse_logs_scope`, `last_game_launch`, `game_session_report`, `skip_pointless_files`, `ignore_pointless_conflicts`, `pointless_patterns`, `extra_data_folders`, `author_queries`, `bug_checks`, `themed_title_bars`, `themed_command_links`.
+`ModOrganizer.ini`, section `[Settings]`: `install_mod_name`, `window_icon`, `main_tabs_order`, `main_tabs_hidden`, `download_status_filter`, `skse_logs_scope`, `last_game_launch`, `game_session_report`, `skip_pointless_files`, `ignore_pointless_conflicts`, `pointless_patterns`, `pointless_patterns_rev`, `extra_data_folders`, `author_queries`, `bug_checks`, `themed_title_bars`, `themed_command_links`.
 
 Mod `meta.ini`: `author`, `uploader`, `uploaderId`, `authorsChecked`, `bugReports`, `bugsChecked`, `mergedInstallationFiles`.
 

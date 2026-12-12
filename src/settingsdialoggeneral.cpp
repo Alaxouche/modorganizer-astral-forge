@@ -18,12 +18,20 @@
 #include <QFileInfo>
 #include <QGroupBox>
 #include <QIcon>
+#include <QImage>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
+
+#include <thread>
+
+#include <windows.h>
+
+#include <shlobj.h>
+#include <shobjidl.h>
 
 using namespace MOBase;
 
@@ -134,6 +142,111 @@ QString windowIconPath(const Settings& settings)
              : QDir(settings.paths().base()).absoluteFilePath(path);
 }
 
+// the icon file for the taskbar: a shortcut takes an .ico, so a .png or .svg is also
+// written as window_icon.taskbar.ico next to it
+QString taskbarIconPath(const Settings& settings)
+{
+  const QString path = windowIconPath(settings);
+  if (path.isEmpty() || path.endsWith(".ico", Qt::CaseInsensitive)) {
+    return path;
+  }
+
+  const QFileInfo source(path);
+  const QFileInfo ico(source.dir().absoluteFilePath("window_icon.taskbar.ico"));
+  if (ico.exists() && ico.lastModified() >= source.lastModified()) {
+    return ico.absoluteFilePath();
+  }
+
+  const QImage image = QIcon(path).pixmap(256, 256).toImage();
+  if (image.isNull() || !image.save(ico.absoluteFilePath(), "ICO")) {
+    log::warn("cannot write '{}' for the taskbar", ico.absoluteFilePath());
+    return {};
+  }
+  return ico.absoluteFilePath();
+}
+
+// a button pinned to the taskbar shows the icon of its shortcut, never the one of the
+// window: the shortcuts pinned for this exe get the icon. With an empty icon, the ones
+// that have an icon set by Mod Organizer get the icon of the exe back. Shell links go
+// through COM, on another thread.
+void setPinnedIcon(const QString& icon)
+{
+  const QString appData = qEnvironmentVariable("APPDATA");
+  if (appData.isEmpty()) {
+    return;
+  }
+
+  const QString folder = QDir(appData).absoluteFilePath(
+      "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar");
+  const QString exe =
+      QFileInfo(QApplication::applicationFilePath()).canonicalFilePath();
+  const std::wstring wanted =
+      QDir::toNativeSeparators(icon.isEmpty() ? exe : icon).toStdWString();
+  const bool reset = icon.isEmpty();
+
+  std::thread([folder, exe, wanted, reset] {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+      return;
+    }
+
+    bool changed = false;
+    for (const QFileInfo& lnk : QDir(folder).entryInfoList({"*.lnk"}, QDir::Files)) {
+      IShellLinkW* link = nullptr;
+      if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_PPV_ARGS(&link)))) {
+        break;
+      }
+
+      IPersistFile* file = nullptr;
+      const std::wstring path =
+          QDir::toNativeSeparators(lnk.absoluteFilePath()).toStdWString();
+      wchar_t target[1024]  = {};
+      wchar_t current[1024] = {};
+      int index             = 0;
+
+      if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file))) &&
+          SUCCEEDED(file->Load(path.c_str(), STGM_READWRITE)) &&
+          SUCCEEDED(
+              link->GetPath(target, static_cast<int>(std::size(target)), nullptr, 0)) &&
+          QFileInfo(QString::fromWCharArray(target))
+                  .canonicalFilePath()
+                  .compare(exe, Qt::CaseInsensitive) == 0 &&
+          SUCCEEDED(link->GetIconLocation(current, static_cast<int>(std::size(current)),
+                                          &index))) {
+        const QString currentName =
+            QFileInfo(QString::fromWCharArray(current)).fileName();
+        const bool ours = currentName.startsWith("window_icon", Qt::CaseInsensitive);
+        const bool same = index == 0 && _wcsicmp(current, wanted.c_str()) == 0;
+
+        if (!same && (!reset || ours)) {
+          if (SUCCEEDED(link->SetIconLocation(wanted.c_str(), 0)) &&
+              SUCCEEDED(file->Save(nullptr, TRUE))) {
+            SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, path.c_str(), nullptr);
+            log::info("icon of the pinned taskbar button '{}' set to '{}'",
+                      lnk.fileName(), QString::fromStdWString(wanted));
+            changed = true;
+          } else {
+            log::warn("cannot set the icon of the pinned taskbar button '{}'",
+                      lnk.fileName());
+          }
+        }
+      }
+
+      if (file != nullptr) {
+        file->Release();
+      }
+      link->Release();
+    }
+
+    // the taskbar keeps the icons it has drawn until told the icons changed
+    if (changed) {
+      SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    }
+
+    CoUninitialize();
+  }).detach();
+}
+
 }  // namespace
 
 void GeneralSettingsTab::applyWindowIcon(const Settings& settings)
@@ -155,6 +268,16 @@ void GeneralSettingsTab::applyWindowIcon(const Settings& settings)
   }
 }
 
+void GeneralSettingsTab::applyPinnedIcon(const Settings& settings)
+{
+  const QString icon = taskbarIconPath(settings);
+  if (icon.isEmpty() && !settings.interface().windowIcon().isEmpty()) {
+    // the icon cannot be read: the pinned button is left as it is
+    return;
+  }
+  setPinnedIcon(icon);
+}
+
 void GeneralSettingsTab::addIconGroup()
 {
   auto* group  = new QGroupBox(QObject::tr("Window icon"));
@@ -162,8 +285,10 @@ void GeneralSettingsTab::addIconGroup()
 
   auto* label = new QLabel(QObject::tr(
       "The icon of the Mod Organizer windows and of their taskbar button, to tell "
-      "instances apart. The file is copied into the instance folder. Shortcuts and "
-      "pinned taskbar buttons keep the icon of the exe."));
+      "instances apart. The file is copied into the instance folder. The button "
+      "pinned to the taskbar for this exe gets it too; other shortcuts keep the icon "
+      "of "
+      "the exe."));
   label->setWordWrap(true);
 
   m_iconPreview = new QLabel;
@@ -258,6 +383,7 @@ void GeneralSettingsTab::saveIcon()
   }
 
   applyWindowIcon(settings());
+  applyPinnedIcon(settings());
   m_iconChanged = false;
 }
 
