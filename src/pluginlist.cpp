@@ -1419,6 +1419,18 @@ void PluginList::testMasters()
   }
 }
 
+std::vector<std::pair<QString, QStringList>> PluginList::missingMasters() const
+{
+  std::vector<std::pair<QString, QStringList>> out;
+  for (const auto& esp : m_ESPs) {
+    if (esp.enabled && !esp.masterUnset.empty()) {
+      out.emplace_back(esp.name,
+                       QStringList(esp.masterUnset.begin(), esp.masterUnset.end()));
+    }
+  }
+  return out;
+}
+
 QVariant PluginList::data(const QModelIndex& modelIndex, int role) const
 {
   int index = modelIndex.row();

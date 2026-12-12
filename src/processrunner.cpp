@@ -4,9 +4,14 @@
 #include "instancemanager.h"
 #include "iuserinterface.h"
 #include "organizercore.h"
+#include "pluginlist.h"
 #include <iplugingame.h>
 #include <log.h>
 #include <report.h>
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 
 using namespace MOBase;
 
@@ -753,6 +758,72 @@ std::optional<ProcessRunner::Results> ProcessRunner::runShell()
   return {};
 }
 
+namespace
+{
+
+// what makes the game crash or run slower, told before it starts: enabled plugins
+// with a master that is missing or disabled (for the programs of the game folder, the
+// game and its launchers), and the usvfs hook counters left on
+bool checkBeforeLaunch(QWidget* parent, const spawn::SpawnParameters& sp,
+                       OrganizerCore& core)
+{
+  QStringList problems;
+
+  const auto* game = core.managedGame();
+  const bool inGameFolder =
+      game != nullptr &&
+      QFileInfo(sp.binary.absolutePath())
+              .canonicalFilePath()
+              .compare(game->gameDirectory().canonicalPath(), Qt::CaseInsensitive) == 0;
+
+  if (inGameFolder && core.pluginList() != nullptr) {
+    const auto missing = core.pluginList()->missingMasters();
+    if (!missing.empty()) {
+      QStringList lines;
+      for (const auto& [plugin, masters] : missing) {
+        if (lines.size() == 15) {
+          lines.append(QObject::tr("and %1 more").arg(missing.size() - 15));
+          break;
+        }
+        lines.append(QString("%1: %2").arg(plugin, masters.join(", ")));
+      }
+      problems.append(
+          QObject::tr("%1 enabled plugin(s) need a master that is missing or "
+                      "disabled; the game stops when it loads them.")
+              .arg(missing.size()) +
+          "\n" + lines.join("\n"));
+    }
+  }
+
+  const QString stats = QDir(QCoreApplication::applicationDirPath())
+                            .absoluteFilePath("usvfs_stats.enable");
+  if (sp.hooked && QFileInfo::exists(stats)) {
+    problems.append(QObject::tr("The usvfs hook counters are on: every call through "
+                                "the virtual file system is counted, which slows the "
+                                "game. Delete %1 to turn them off.")
+                        .arg(QDir::toNativeSeparators(stats)));
+  }
+
+  if (problems.isEmpty()) {
+    return true;
+  }
+
+  log::warn("before launching '{}': {}", sp.binary.fileName(), problems.join(" | "));
+
+  const auto r = MOBase::TaskDialog(parent)
+                     .title(QObject::tr("Before launching"))
+                     .main(QObject::tr("Launch %1 anyway?").arg(sp.binary.fileName()))
+                     .content(problems.join("\n\n"))
+                     .icon(QMessageBox::Warning)
+                     .button({QObject::tr("Launch"), QMessageBox::Yes})
+                     .button({QObject::tr("Cancel"), QMessageBox::Cancel})
+                     .exec();
+
+  return r == QMessageBox::Yes;
+}
+
+}  // namespace
+
 std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
 {
   if (m_profileName.isEmpty()) {
@@ -763,6 +834,11 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
     }
 
     m_profileName = profile->name();
+  }
+
+  // missing masters and the like, before usvfs is set up
+  if (!checkBeforeLaunch(m_ui ? m_ui->mainWindow() : nullptr, m_sp, m_core)) {
+    return Error;
   }
 
   // saves profile, sets up usvfs, notifies plugins, etc.; can return false if

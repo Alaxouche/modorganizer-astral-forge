@@ -234,6 +234,10 @@ public:
 
   void refreshLoadOrder();
 
+  // the enabled plugins with masters that are missing or disabled, and those masters
+  //
+  std::vector<std::pair<QString, QStringList>> missingMasters() const;
+
   void disconnectSlots();
 
 public:
