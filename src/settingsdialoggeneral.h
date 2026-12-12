@@ -18,6 +18,9 @@ public:
   // the exe when there is none or it cannot be read)
   static void applyWindowIcon(const Settings& settings);
 
+  // the icon of the settings on the button pinned to the taskbar for this exe
+  static void applyPinnedIcon(const Settings& settings);
+
 private:
   // icon of the windows: the file chosen, copied into the instance folder on Ok; empty
   // with m_iconChanged for the icon of the exe
