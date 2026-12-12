@@ -28,6 +28,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "messagedialog.h"
 #include "modinfo.h"
 #include "nexusinterface.h"
+#include "pointlessfiles.h"
 #include "queryoverwritedialog.h"
 #include "questionboxmemory.h"
 #include "report.h"
@@ -817,6 +818,17 @@ InstallationResult InstallationManager::install(const QString& fileName,
             // stops at this root):
             p->detach();
 
+            // readmes, licenses and documentation folders are not extracted
+            if (Settings::instance().interface().skipPointlessFiles()) {
+              const QStringList skipped = pointlessfiles::prune(
+                  filesTree, pointlessfiles::current(
+                                 Settings::instance().interface().pointlessPatterns()));
+              if (!skipped.isEmpty()) {
+                log::info("not installing {} file(s) no game reads: {}", skipped.size(),
+                          skipped.join(", "));
+              }
+            }
+
             p->mapToArchive(*m_ArchiveHandler);
 
             // Clean the created files:
@@ -848,6 +860,20 @@ InstallationResult InstallationManager::install(const QString& fileName,
             if (idx != UINT_MAX) {
               ModInfo::Ptr info = ModInfo::getByIndex(idx);
               info->setRepository(repository);
+
+              // these installers extract the files themselves: the files no game
+              // reads are deleted from the mod folder afterwards
+              if (installResult.result() == IPluginInstaller::RESULT_SUCCESS &&
+                  Settings::instance().interface().skipPointlessFiles()) {
+                const QStringList skipped = pointlessfiles::pruneFolder(
+                    info->absolutePath(),
+                    pointlessfiles::current(
+                        Settings::instance().interface().pointlessPatterns()));
+                if (!skipped.isEmpty()) {
+                  log::info("deleted {} file(s) no game reads: {}", skipped.size(),
+                            skipped.join(", "));
+                }
+              }
             }
           }
         }

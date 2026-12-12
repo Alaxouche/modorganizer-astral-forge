@@ -23,6 +23,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "executableslist.h"
 #include "instancemanager.h"
 #include "modelutils.h"
+#include "pointlessfiles.h"
 #include "serverinfo.h"
 #include "settingsutilities.h"
 #include "shared/appconfig.h"
@@ -104,6 +105,9 @@ Settings* Settings::maybeInstance()
 void Settings::processUpdates(const QVersionNumber& currentVersion,
                               const QVersionNumber& lastVersion)
 {
+  // not tied to the version number, which this fork keeps
+  m_Interface.addNewPointlessPatterns();
+
   if (firstStart()) {
     set(m_Settings, "General", "version", currentVersion.toString());
     return;
@@ -2450,6 +2454,65 @@ void InterfaceSettings::setWindowIcon(const QString& path)
   } else {
     set(m_Settings, "Settings", "window_icon", path);
   }
+}
+
+bool InterfaceSettings::skipPointlessFiles() const
+{
+  return get<bool>(m_Settings, "Settings", "skip_pointless_files", true);
+}
+
+void InterfaceSettings::setSkipPointlessFiles(bool b)
+{
+  set(m_Settings, "Settings", "skip_pointless_files", b);
+}
+
+bool InterfaceSettings::ignorePointlessConflicts() const
+{
+  return get<bool>(m_Settings, "Settings", "ignore_pointless_conflicts", true);
+}
+
+void InterfaceSettings::setIgnorePointlessConflicts(bool b)
+{
+  set(m_Settings, "Settings", "ignore_pointless_conflicts", b);
+}
+
+QStringList InterfaceSettings::pointlessPatterns() const
+{
+  return get<QStringList>(m_Settings, "Settings", "pointless_patterns",
+                          pointlessfiles::defaultPatterns());
+}
+
+void InterfaceSettings::setPointlessPatterns(const QStringList& patterns)
+{
+  // the default list is not written, so a later version can extend it
+  if (patterns == pointlessfiles::defaultPatterns()) {
+    remove(m_Settings, "Settings", "pointless_patterns");
+  } else {
+    set(m_Settings, "Settings", "pointless_patterns", patterns);
+  }
+}
+
+void InterfaceSettings::addNewPointlessPatterns()
+{
+  // 1: "*.md"
+  constexpr int latest = 1;
+
+  const int done = get<int>(m_Settings, "Settings", "pointless_patterns_rev", 0);
+  if (done >= latest) {
+    return;
+  }
+
+  if (auto stored =
+          getOptional<QStringList>(m_Settings, "Settings", "pointless_patterns")) {
+    QStringList list = *stored;
+    if (done < 1 && !list.contains("*.md", Qt::CaseInsensitive)) {
+      list.prepend("*.md");
+      log::info("'*.md' added to the patterns of the files no game reads");
+    }
+    set(m_Settings, "Settings", "pointless_patterns", list);
+  }
+
+  set(m_Settings, "Settings", "pointless_patterns_rev", latest);
 }
 
 FilterWidget::Options InterfaceSettings::filterOptions() const

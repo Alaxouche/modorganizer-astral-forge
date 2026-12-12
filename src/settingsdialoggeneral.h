@@ -5,7 +5,9 @@
 #include "settings.h"
 #include "settingsdialog.h"
 
+class QCheckBox;
 class QLabel;
+class QPlainTextEdit;
 
 class GeneralSettingsTab : public SettingsTab
 {
@@ -32,6 +34,14 @@ private:
   void addIconGroup();
   void showIcon(const QString& path);
   void saveIcon();
+
+  // files no game reads (pointlessfiles.h)
+  QCheckBox* m_skipPointless      = nullptr;
+  QCheckBox* m_ignorePointless    = nullptr;
+  QPlainTextEdit* m_pointlessList = nullptr;
+
+  void addPointlessGroup();
+  void savePointless();
 
   void addLanguages();
   void selectLanguage();

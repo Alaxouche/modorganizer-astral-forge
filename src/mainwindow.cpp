@@ -2805,10 +2805,12 @@ void MainWindow::on_actionSettings_triggered()
   QString oldManagedGameDirectory(settings.game().directory().value_or(""));
   bool oldDisplayForeign(settings.interface().displayForeign());
   bool oldArchiveParsing(settings.archiveParsing());
-  bool proxy                    = settings.network().useProxy();
-  DownloadManager* dlManager    = m_OrganizerCore.downloadManager();
-  const bool oldCheckForUpdates = settings.checkForUpdates();
-  const int oldMaxDumps         = settings.diagnostics().maxCoreDumps();
+  bool proxy                     = settings.network().useProxy();
+  DownloadManager* dlManager     = m_OrganizerCore.downloadManager();
+  const bool oldCheckForUpdates  = settings.checkForUpdates();
+  const int oldMaxDumps          = settings.diagnostics().maxCoreDumps();
+  const bool oldIgnorePointless  = settings.interface().ignorePointlessConflicts();
+  const QStringList oldPointless = settings.interface().pointlessPatterns();
 
   SettingsDialog dialog(&m_PluginContainer, settings, this);
   dialog.exec();
@@ -2842,6 +2844,15 @@ void MainWindow::on_actionSettings_triggered()
 
   // Schedule a problem check since diagnose plugins may have been enabled / disabled.
   scheduleCheckForProblems();
+
+  // conflicts counted again without or with the files no game reads
+  if (settings.interface().ignorePointlessConflicts() != oldIgnorePointless ||
+      (oldIgnorePointless &&
+       settings.interface().pointlessPatterns() != oldPointless)) {
+    for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+      ModInfo::getByIndex(i)->clearCaches();
+    }
+  }
 
   fixCategories();
   ui->modList->refreshFilters();
