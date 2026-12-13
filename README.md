@@ -1,18 +1,18 @@
-# usvfs, Atral Forge build
+# usvfs, Astral Forge build
 
 A build of [usvfs](https://github.com/ModOrganizer2/usvfs), the virtual file system of
 Mod Organizer 2, made faster for very large mod lists and fixed for Wine and Proton. It
 starts from the official usvfs 0.5.7.2 (`master` at `57f1ea5`, by Sebastian Herbord and
-the ModOrganizer2 team) and only changes what the commits of the `usvfs-atral-forge`
-branch of [modorganizer-atral-forge](https://github.com/Alaxouche/modorganizer-atral-forge)
+the ModOrganizer2 team) and only changes what the commits of the `usvfs-astral-forge`
+branch of [modorganizer-astral-forge](https://github.com/Alaxouche/modorganizer-astral-forge)
 describe.
 
 usvfs is free software under the GNU General Public License, version 3 or later (see
 `LICENSE`); so is this build. The source of every binary distributed is that branch at
 the commit given in the release notes of its version.
 
-Version string: `0.5.7.2-atral-forge.N`. The DLL keeps the official API, so any MO2 2.5.x
-can load it; the MO2 Atral Forge executable also uses the functions it adds.
+Version string: `0.5.7.2-astral-forge.N`. The DLL keeps the official API, so any MO2 2.5.x
+can load it; the MO2 Astral Forge executable also uses the functions it adds.
 
 ## What changes
 
@@ -136,7 +136,7 @@ can load it; the MO2 Atral Forge executable also uses the functions it adds.
 The usvfs that ships with the official Mod Organizer 2.5.2 is 0.5.6.1. Measured against
 it, on a copy of a 3,929-mod Skyrim list (414,652 files; 310,561 entries in Data), with
 the probe launched by MO2 through the VFS (five runs of each, in a rotated order,
-medians; the MO2 side of the same runs is in the README of the `atral-forge-2.5.2`
+medians; the MO2 side of the same runs is in the README of the `astral-forge-2.5.2`
 branch):
 
 | | official 0.5.6.1 | forge.13 | no VFS (merged folder of hard links) |
@@ -149,7 +149,7 @@ branch):
 | as many missing files tested | 11.7 s | 2.3 s | 1.9 s |
 | open and close every file | 26.5 s | 18.6 s | 12.6 s |
 | attributes + open, 8 threads | 2.9 s | 0.8 s | 0.6 s |
-| MO2 2.5.2 Atral Forge: VFS build at a launch | 7.9 s | 3.7 s | |
+| MO2 2.5.2 Astral Forge: VFS build at a launch | 7.9 s | 3.7 s | |
 
 Without MO2 (`vfshost`), on the copy of the same list made in November (3,599 mappings):
 
@@ -224,8 +224,8 @@ Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs), found a
 reported the bugs fixed by the last five items of point 6: the Event handle leaked by
 each thread, paths through 8.3 aliases, a process ending itself, dead processes left in
 the process list, and `FindFirstFileExW` on `\\?\` paths. The fixes here were written
-from those reports; no code of Faster USVFS is in this build. The earlier Atral usvfs
-builds (atral.3 to atral.10, November 2026) were based on Faster USVFS; this build
+from those reports; no code of Faster USVFS is in this build. The earlier Astral usvfs
+builds (astral.3 to astral.10, November 2026) were based on Faster USVFS; this build
 replaced them and starts from the official usvfs only.
 
 ## Build

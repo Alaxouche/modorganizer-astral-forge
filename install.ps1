@@ -1,5 +1,5 @@
 # Installs the usvfs files of dist\ (see README.md, made by package.ps1) into an MO2 2.5.x
-# install, after saving the usvfs files it replaces in usvfs-backup-atral\ (once: the first
+# install, after saving the usvfs files it replaces in usvfs-backup-astral\ (once: the first
 # backup keeps the files that were there before any install, the official ones).
 # -Restore puts those back. Refuses to run while an MO2 of that install is open.
 # Usage: .\install.ps1 -Mo2 <install folder> [-Restore]
@@ -20,7 +20,10 @@ if ($running) {
 
 $files  = "usvfs_x64.dll", "usvfs_x86.dll", "usvfs_proxy_x64.exe", "usvfs_proxy_x86.exe"
 $pdbs   = "usvfs_x64.pdb", "usvfs_x86.pdb", "usvfs_proxy_x64.pdb", "usvfs_proxy_x86.pdb"
-$backup = Join-Path $Mo2 "usvfs-backup-atral"
+$backup = Join-Path $Mo2 "usvfs-backup-astral"
+# name used before 2026-12-13
+$oldBackup = Join-Path $Mo2 "usvfs-backup-atral"
+if ((Test-Path $oldBackup) -and -not (Test-Path $backup)) { Rename-Item $oldBackup "usvfs-backup-astral" }
 
 if ($Restore) {
     if (-not (Test-Path $backup)) {
