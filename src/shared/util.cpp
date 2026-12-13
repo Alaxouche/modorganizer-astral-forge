@@ -25,6 +25,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <usvfs/usvfs.h>
 #include <usvfs/usvfs_version.h>
 
+#include <QSignalBlocker>
+
 using namespace MOBase;
 
 namespace MOShared
@@ -392,7 +394,18 @@ bool ExitModOrganizer(ExitFlags e)
   g_canClose = true;
 
   const int code = (e.testFlag(Exit::Restart) ? RestartExitCode : 0);
-  qApp->exit(code);
+
+  if (code == RestartExitCode) {
+    // a restart runs exec() again on the same application. Qt 6 exit() emits
+    // aboutToQuit, and Qt WebEngine deletes its shared OpenGL context from that
+    // signal without creating it again, so a second restart in the same session
+    // would delete it twice (from a bug fixed in Fluorine-Manager). exec() arms
+    // the signal again for the real quit.
+    const QSignalBlocker blocker(qApp);
+    qApp->exit(code);
+  } else {
+    qApp->exit(code);
+  }
 
   return true;
 }
@@ -410,6 +423,16 @@ bool ModOrganizerExiting()
 void ResetExitFlag()
 {
   g_exiting = false;
+}
+
+bool isRunningUnderWine()
+{
+  static const bool wine = [] {
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll != nullptr && GetProcAddress(ntdll, "wine_get_version") != nullptr;
+  }();
+
+  return wine;
 }
 
 bool isNxmLink(const QString& link)

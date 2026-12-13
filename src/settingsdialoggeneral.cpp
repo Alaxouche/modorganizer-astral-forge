@@ -3,6 +3,7 @@
 #include "colortable.h"
 #include "pointlessfiles.h"
 #include "shared/appconfig.h"
+#include "shared/util.h"
 #include "ui_settingsdialog.h"
 #include <log.h>
 #include <questionboxmemory.h>
@@ -276,6 +277,11 @@ void GeneralSettingsTab::applyWindowIcon(const Settings& settings)
 
 void GeneralSettingsTab::applyPinnedIcon(const Settings& settings)
 {
+  if (isRunningUnderWine()) {
+    // no Windows taskbar: the Linux desktop takes the window icon, set elsewhere
+    return;
+  }
+
   const QString icon = taskbarIconPath(settings);
   if (icon.isEmpty() && !settings.interface().windowIcon().isEmpty()) {
     // the icon cannot be read: the pinned button is left as it is

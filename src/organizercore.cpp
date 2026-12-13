@@ -405,7 +405,10 @@ void OrganizerCore::downloadRequestedNXM(const QString& url)
 {
   log::debug("download requested: {}", url);
   if (nexusApi()) {
-    m_PendingDownloads.append(url);
+    // the same link clicked twice while the login runs is downloaded once
+    if (!m_PendingDownloads.contains(url)) {
+      m_PendingDownloads.append(url);
+    }
   } else {
     m_DownloadManager.addNXMDownload(url);
   }
@@ -1991,15 +1994,23 @@ void OrganizerCore::modStatusChanged(QList<unsigned int> index)
   }
 }
 
+void OrganizerCore::startPendingDownloads()
+{
+  // the list is taken first: going through downloadRequestedNXM() again could append
+  // to it during the loop (a new login check), and the clear() after the loop dropped
+  // those links
+  const QStringList pending = std::exchange(m_PendingDownloads, {});
+  for (const QString& url : pending) {
+    m_DownloadManager.addNXMDownload(url);
+  }
+}
+
 void OrganizerCore::loginSuccessful(bool necessary)
 {
   if (necessary) {
     MessageDialog::showMessage(tr("login successful"), qApp->activeWindow());
   }
-  for (QString url : m_PendingDownloads) {
-    downloadRequestedNXM(url);
-  }
-  m_PendingDownloads.clear();
+  startPendingDownloads();
   for (auto task : m_PostLoginTasks) {
     task();
   }
@@ -2032,10 +2043,7 @@ void OrganizerCore::loginFailed(const QString& message)
         tr("login failed: %1. Download will not be associated with an account")
             .arg(message),
         qApp->activeWindow());
-    for (QString url : m_PendingDownloads) {
-      downloadRequestedNXM(url);
-    }
-    m_PendingDownloads.clear();
+    startPendingDownloads();
   } else {
     MessageDialog::showMessage(tr("login failed: %1").arg(message),
                                qApp->activeWindow());

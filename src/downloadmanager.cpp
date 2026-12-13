@@ -2694,7 +2694,8 @@ void DownloadManager::finishDownload(DownloadID id)
   TaskProgressManager::instance().forgetMe(info->m_TaskProgressId);
 
   bool error = false;
-  if ((info->m_State != STATE_CANCELING) && (info->m_State != STATE_PAUSING)) {
+  if ((info->m_State != STATE_CANCELING) && (info->m_State != STATE_PAUSING) &&
+      (info->m_State != STATE_PAUSED)) {
     bool textData = reply->header(QNetworkRequest::ContentTypeHeader)
                         .toString()
                         .startsWith("text", Qt::CaseInsensitive);
