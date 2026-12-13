@@ -1,4 +1,4 @@
-# Mod Organizer 2.5.2, Atral Forge Version
+# Mod Organizer 2.5.2, Astral Forge Version
 
 This is a fork of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) made for very large modlists. It was built and measured on a Skyrim Special Edition list of about 3,600 mods, 3,500 plugins and 400,000 files, where the official build spends seconds on the UI thread at every refresh, toggle, installation and launch.
 
@@ -8,27 +8,27 @@ The fork keeps the behavior and the plugin API of the official release. Most cha
 
 | Branch | Base | Contents |
 |---|---|---|
-| `atral-forge-2.5.2` | tag `v2.5.2` (the official 2.5.2 release) | everything listed in this file |
-| `atral-forge-2.5.3` | upstream `master` at `4ba22f0d` (the code of 2.5.3 beta 12) | the performance work, the multi-instance changes, the deletion and install name options and the window icon; see the README of that branch |
+| `astral-forge-2.5.2` | tag `v2.5.2` (the official 2.5.2 release) | everything listed in this file |
+| `astral-forge-2.5.3` | upstream `master` at `4ba22f0d` (the code of 2.5.3 beta 12) | the performance work, the multi-instance changes, the deletion and install name options and the window icon; see the README of that branch |
 | `master` | upstream `master` | unchanged |
 
 ## Compatibility
 
 - The fork builds `ModOrganizer.exe` only. It replaces the exe of an official 2.5.2 installation and uses the DLLs, Qt runtime and plugins of that release as they are.
-- The version numbers stay 2.5.2, so plugins and the Nexus update checks see the official version. The window title, the about dialog, the exe description and the first log line say "Atral Forge Version". The about dialog and the log also give the git revision of the build.
+- The version numbers stay 2.5.2, so plugins and the Nexus update checks see the official version. The window title, the about dialog, the exe description and the first log line say "Astral Forge Version". The about dialog and the log also give the git revision of the build.
 - Nothing changes in uibase or in the plugin API.
 - The official usvfs works. Two launch optimizations use functions that the official usvfs does not have (`usvfsVirtualLinkDirectoryListing` and `usvfsVirtualLinkReserve`). MO2 looks them up at run time and, when they are missing, builds the VFS the official way.
 - New settings are stored in `ModOrganizer.ini` under `[Settings]`. New mod data is stored in the mod's `meta.ini`. Both are listed at the end of the changes.
 
 ## Benchmark
 
-Measured on 2026-12-10, official Mod Organizer 2.5.2 with its usvfs 0.5.6.1 against this build with usvfs 0.5.7.2-atral-forge.13 (branch `usvfs-atral-forge`).
+Measured on 2026-12-10, official Mod Organizer 2.5.2 with its usvfs 0.5.6.1 against this build with usvfs 0.5.7.2-astral-forge.13 (branch `usvfs-astral-forge`).
 
 **Setup.** A throwaway copy of a Skyrim Special Edition list: 3,929 mods (3,649 enabled), 414,652 files, 3,855 plugins. The copy has every folder and file name of the mods, overwrite, downloads and game folder, the real `meta.ini` and `.meta` files, and the first 256 KB of every plugin; the other files are empty. Both builds ran with the same official 2.5.2 DLLs, plugins and settings, minimized, on the same PC, with nothing else running. Each run follows the same scenario, driven by a Python plugin: startup, five forced refreshes, three launches of a test program through the VFS (the first one probes the whole `Data` folder; a file is added to a mod between the second and the third), then a mod enabled and disabled. Five repetitions of each configuration in a rotated order, after a warm-up run. The crossed configurations (official exe with the new usvfs, and the reverse) show which part each gain comes from.
 
 Median of the five runs, with the range in parentheses.
 
-| Step | Official 2.5.2 | Atral Forge | Gain |
+| Step | Official 2.5.2 | Astral Forge | Gain |
 |---|---|---|---|
 | Startup: plugins loaded | 1.0 s (0.9-1.2) | 1.2 s (0.8-1.4) | 13 % slower |
 | Startup: window ready | 8.9 s (7.9-10.9) | 5.2 s (3.8-6.6) | 1.7x |
@@ -48,7 +48,7 @@ Median of the five runs, with the range in parentheses.
 
 What the test program measured inside the VFS (first launch):
 
-| Step | Official usvfs 0.5.6.1 | usvfs Atral Forge | No VFS (merged folder of hard links) |
+| Step | Official usvfs 0.5.6.1 | usvfs Astral Forge | No VFS (merged folder of hard links) |
 |---|---|---|---|
 | List all of `Data`, recursively | 27.1 s | 4.2 s | 1.4 s |
 | List the root of `Data`, 10 times | 3,287 ms | 40 ms | 13 ms |
@@ -65,9 +65,9 @@ What the test program measured inside the VFS (first launch):
 
 **Same result.** After the last step, every configuration has the same mods, priorities, enabled states and plugins (load order, flags, masters) as the official build. The only difference is wanted: 38 mods whose only folder is a framework configuration folder (`BaseObjectSwapper`, `KeywordItemDistributor`, see `extra_data_folders`) are reported as valid instead of "no valid game data".
 
-**Stability.** The official 2.5.2 exe crashed 7 times in 11 runs of the scenario, always after the third launch, with a heap corruption (`0xc0000374` in `ntdll.dll`); the toggle times of the official build come from the one run that reached that step. The Atral Forge exe did not crash.
+**Stability.** The official 2.5.2 exe crashed 7 times in 11 runs of the scenario, always after the third launch, with a heap corruption (`0xc0000374` in `ntdll.dll`); the toggle times of the official build come from the one run that reached that step. The Astral Forge exe did not crash.
 
-**In the game.** The game and its SKSE plugins make the calls of the second table. As an example, the work Open Animation Replacer does at game start (walk its folders, list 26,219 `.hkx` files, read and hash 996 MB), run through the VFS on the real files of the list, takes 25.5 s with the official usvfs and 5.2 s with the new one (median of 3). The [README of the `usvfs-atral-forge` branch](https://github.com/Alaxouche/modorganizer-atral-forge/tree/usvfs-atral-forge#measured) has these runs and the answers that differ: the official 0.5.6.1 missed 1,312 files in a second listing of `Data`, and gave the path in the mod folder to `GetFinalPathNameByHandle` instead of the virtual path.
+**In the game.** The game and its SKSE plugins make the calls of the second table. As an example, the work Open Animation Replacer does at game start (walk its folders, list 26,219 `.hkx` files, read and hash 996 MB), run through the VFS on the real files of the list, takes 25.5 s with the official usvfs and 5.2 s with the new one (median of 3). The [README of the `usvfs-astral-forge` branch](https://github.com/Alaxouche/modorganizer-astral-forge/tree/usvfs-astral-forge#measured) has these runs and the answers that differ: the official 0.5.6.1 missed 1,312 files in a second listing of `Data`, and gave the path in the mod folder to `GetFinalPathNameByHandle` instead of the virtual path.
 
 **Limits.** The numbers come from one PC and one list. A full game launch was not timed. Peak handles are higher with this build (3,289 against 2,527). One official run had two forced refreshes of 2.4-2.7 s instead of about 7 s; the others did not.
 
@@ -238,7 +238,7 @@ Some features take ideas from other projects. They were written again for this f
 - MO2 Author Column by MaskPlague (author column);
 - MO2 Improved and Hide Pointless Files (right pane tab order, SKSE logs tab, files no game reads).
 
-The [usvfs build](https://github.com/Alaxouche/modorganizer-atral-forge/tree/usvfs-atral-forge) shipped with this fork fixes five bugs reported by Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs): the Event handle leaked by each thread, paths through 8.3 aliases, a process ending itself, dead processes left in the process list, and `\\?\` searches. The fixes were written again from those reports; no code was copied.
+The [usvfs build](https://github.com/Alaxouche/modorganizer-astral-forge/tree/usvfs-astral-forge) shipped with this fork fixes five bugs reported by Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs): the Event handle leaked by each thread, paths through 8.3 aliases, a process ending itself, dead processes left in the process list, and `\\?\` searches. The fixes were written again from those reports; no code was copied.
 
 Code taken from other forks and pull requests, under the same license:
 
