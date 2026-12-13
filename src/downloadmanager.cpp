@@ -1125,7 +1125,8 @@ void DownloadManager::removeDownloads(int index, bool deleteFile, bool recycle)
     } else {
       if (index >= m_ActiveDownloads.size()) {
         reportError(tr("remove: invalid download index %1").arg(index));
-        // emit update(-1);
+        // closes the aboutToUpdate() above, or the list stays in a reset
+        emit update(-1);
         return;
       }
 
@@ -1136,6 +1137,7 @@ void DownloadManager::removeDownloads(int index, bool deleteFile, bool recycle)
     emit update(-1);
   } catch (const std::exception& e) {
     log::error("failed to remove download: {}", e.what());
+    emit update(-1);
   }
   refreshList();
 }
@@ -2616,7 +2618,8 @@ void DownloadManager::downloadFinished(int index)
     TaskProgressManager::instance().forgetMe(info->m_TaskProgressId);
 
     bool error = false;
-    if ((info->m_State != STATE_CANCELING) && (info->m_State != STATE_PAUSING)) {
+    if ((info->m_State != STATE_CANCELING) && (info->m_State != STATE_PAUSING) &&
+        (info->m_State != STATE_PAUSED)) {
       bool textData = reply->header(QNetworkRequest::ContentTypeHeader)
                           .toString()
                           .startsWith("text", Qt::CaseInsensitive);

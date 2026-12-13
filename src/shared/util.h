@@ -86,4 +86,7 @@ void ResetExitFlag();
 
 bool isNxmLink(const QString& link);
 
+// true when this process runs under Wine or Proton (ntdll exports wine_get_version)
+bool isRunningUnderWine();
+
 #endif  // UTIL_H

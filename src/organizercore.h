@@ -540,6 +540,9 @@ private:
 
   bool createDirectory(const QString& path);
 
+  // downloads the nxm links that waited for the Nexus login
+  void startPendingDownloads();
+
   QString oldMO1HookDll() const;
 
   /**

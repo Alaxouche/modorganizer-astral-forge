@@ -170,6 +170,17 @@ Settings > Theme turns the themed title bars and dialog buttons off.
 - **`msvcp140_atomic_wait.dll`.** The thread pools wait with `WaitOnAddress` from Windows. With `std::atomic::wait`, MO2 needed a DLL that the official release does not ship, and did not start without it.
 - **Dark title bar.** It no longer turns light when Qt replaces the main window's native window (QtWebEngine, OpenGL).
 - **Long paths.** The `longPathAware` setting of the manifest was declared in a namespace Windows does not read, so long paths were never enabled.
+- **Second restart.** A restart (another instance, a setting that needs it) runs the event loop again on the same application. Qt 6 `exit()` emits `aboutToQuit`, and Qt WebEngine deletes its shared OpenGL context from that signal without creating it again, so the second restart of a session could crash. A restart no longer emits it; the real quit still does.
+- **Downloads waiting for the Nexus login.** The nxm links clicked during the login are started from a copy of the list: a link added during the loop was dropped by the `clear()` after it. A link clicked twice while waiting is downloaded once.
+- **Paused downloads.** The end of the network reply of a paused download is no longer checked as a failed download.
+- **Removing a download by an invalid index.** The download list is no longer left in a model reset.
+
+### Linux (Wine, Proton)
+
+- **Detection.** MO2 knows it runs under Wine or Proton when `ntdll.dll` exports `wine_get_version`.
+- **Removing mods.** Under Wine the Recycle Bin is the Linux trash, which Wine fills by moving the folder. A mod on another file system than the home folder cannot move there, and Wine then deletes it permanently, without a word since the removal asks for no confirmation. So under Wine, removing mods without Shift asks first and says so.
+- **Pinned taskbar icon.** Skipped under Wine, which has no Windows taskbar shortcuts; the Linux desktop takes the window icon.
+- **Same instance in Fluorine-Manager.** [Fluorine-Manager](https://github.com/SulfurNitride/Fluorine-Manager) is a native Linux port of MO2. It loads no Windows `.dll` plugin, and it replaces the Root Builder plugin with its own, which copies every `Root` folder and reads none of the plugin's settings (exclusions included). An instance used with both should be cleared with Root Builder before switching.
 
 ### Fixes from the upstream issue tracker
 
@@ -250,7 +261,8 @@ Code taken from other forks and pull requests, under the same license:
 - [#2417](https://github.com/ModOrganizer2/modorganizer/pull/2417), in part: settings and icons cached for painting, cheaper conflict checks, plugin stems computed once per mod;
 - the daescha fork: one change notification for a selection of mods;
 - the iarna fork: size and date of symbolic links in the downloads folder;
-- the mo2-modern fork: one timer for game feature updates.
+- the mo2-modern fork: one timer for game feature updates;
+- [Fluorine-Manager](https://github.com/SulfurNitride/Fluorine-Manager) by SulfurNitride: restart without `aboutToQuit`, downloads waiting for the Nexus login, paused downloads, the download list reset after a failed removal.
 
 ## Building
 

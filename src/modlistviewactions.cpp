@@ -33,6 +33,7 @@
 #include "shared/directoryentry.h"
 #include "shared/fileregister.h"
 #include "shared/filesorigin.h"
+#include "shared/util.h"
 #include <cmath>
 
 using namespace MOBase;
@@ -786,6 +787,20 @@ void ModListViewActions::removeMods(const QModelIndexList& indices) const
         if (info->isRegular()) {
           modNames.append(info->name());
         }
+      }
+      // Under Wine the Recycle Bin is the Linux trash, which Wine fills by moving the
+      // folder; a mod folder on another file system than the home folder cannot move
+      // there, and Wine then deletes it permanently without a word (the deletion asks
+      // for no confirmation). So Wine keeps a confirmation that says so.
+      if (!modNames.isEmpty() && recycle && isRunningUnderWine() &&
+          QMessageBox::question(
+              m_parent, tr("Remove mods"),
+              tr("Remove %n mod(s)?", "", modNames.size()) + "\n\n" +
+                  tr("Under Wine or Proton the mods go to the Linux trash only if they "
+                     "are on the same disk as your home folder; otherwise they are "
+                     "deleted permanently."),
+              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
       }
       if (!modNames.isEmpty()) {
         log::info("removing {} mod(s), {}", modNames.size(),
