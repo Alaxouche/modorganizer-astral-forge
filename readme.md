@@ -1,4 +1,4 @@
-# Mod Organizer 2.5.3 beta 12, Atral Forge Version
+# Mod Organizer 2.5.3 beta 12, Astral Forge Version
 
 This is a fork of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) made for very large modlists. It was built and measured on a Skyrim Special Edition list of about 3,600 mods, 3,500 plugins and 400,000 files, where the official build spends seconds on the UI thread at every refresh, installation and launch. This branch is also used with a Cyberpunk 2077 list.
 
@@ -8,8 +8,8 @@ The fork keeps the behavior and the plugin API of the official build. Most chang
 
 | Branch | Base | Contents |
 |---|---|---|
-| `atral-forge-2.5.3` | upstream `master` at `4ba22f0d` (the code of 2.5.3 beta 12) | everything listed in this file |
-| `atral-forge-2.5.2` | tag `v2.5.2` (the official 2.5.2 release) | the same changes, and more: right pane tabs (SKSE logs, Updates, Overwrite), author and bug columns, faster mod toggles and installations, lower memory use, more fixes; see the README of that branch |
+| `astral-forge-2.5.3` | upstream `master` at `4ba22f0d` (the code of 2.5.3 beta 12) | everything listed in this file |
+| `astral-forge-2.5.2` | tag `v2.5.2` (the official 2.5.2 release) | the same changes, and more: right pane tabs (SKSE logs, Updates, Overwrite), author and bug columns, faster mod toggles and installations, lower memory use, more fixes; see the README of that branch |
 | `master` | upstream `master` | unchanged |
 
 Most of this branch is ported from the 2.5.2 branch.
@@ -17,16 +17,16 @@ Most of this branch is ported from the 2.5.2 branch.
 ## Compatibility
 
 - The fork builds `ModOrganizer.exe` only. It replaces the exe of an official 2.5.3 beta 11 or beta 12 installation and uses the DLLs, Qt runtime and plugins of that build as they are.
-- The version resource says 2.5.3 beta 12 with the prerelease flag, as the official beta does, so plugins and the update checks see the official version. The window title, the about dialog, the exe description and the first log line say "Atral Forge Version". The about dialog and the log also give the git revision of the build.
+- The version resource says 2.5.3 beta 12 with the prerelease flag, as the official beta does, so plugins and the update checks see the official version. The window title, the about dialog, the exe description and the first log line say "Astral Forge Version". The about dialog and the log also give the git revision of the build.
 - Nothing changes in uibase or in the plugin API.
 - The official usvfs works. Two launch optimizations use functions that the official usvfs does not have (`usvfsVirtualLinkDirectoryListing` and `usvfsVirtualLinkReserve`). MO2 looks them up at run time and, when they are missing, builds the VFS the official way.
 - New settings are stored in `ModOrganizer.ini` under `[Settings]`: `install_mod_name`, `window_icon`, `skip_pointless_files`, `ignore_pointless_conflicts`, `pointless_patterns` and `pointless_patterns_rev`.
 
 ## Benchmark
 
-The full benchmark of 2026-12-10 (official 2.5.2 and usvfs 0.5.6.1 against Atral Forge and usvfs forge.13, on a copy of a 3,929-mod Skyrim list) is in the [README of the 2.5.2 branch](https://github.com/Alaxouche/modorganizer-atral-forge/tree/atral-forge-2.5.2#benchmark). It was run with the 2.5.2 line, which has every change of this branch and more. The main results:
+The full benchmark of 2026-12-10 (official 2.5.2 and usvfs 0.5.6.1 against Astral Forge and usvfs forge.13, on a copy of a 3,929-mod Skyrim list) is in the [README of the 2.5.2 branch](https://github.com/Alaxouche/modorganizer-astral-forge/tree/astral-forge-2.5.2#benchmark). It was run with the 2.5.2 line, which has every change of this branch and more. The main results:
 
-| Step | Official 2.5.2 | Atral Forge 2.5.2 |
+| Step | Official 2.5.2 | Astral Forge 2.5.2 |
 |---|---|---|
 | Startup: first refresh done | 9.2 s | 3.3 s |
 | Forced refresh (F5) | 7.2 s | 1.3 s |
@@ -134,7 +134,7 @@ Mod Organizer 2 is the work of its authors and contributors; see the upstream RE
 
 The permanent deletion, proposed install name and hidden LOOT button take ideas from the ModdingLinked and Senjay forks of MO2. They were written again for this fork, and no code was copied.
 
-The [usvfs build](https://github.com/Alaxouche/modorganizer-atral-forge/tree/usvfs-atral-forge) shipped with this fork fixes five bugs reported by Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs): the Event handle leaked by each thread, paths through 8.3 aliases, a process ending itself, dead processes left in the process list, and `\\?\` searches. The fixes were written again from those reports; no code was copied.
+The [usvfs build](https://github.com/Alaxouche/modorganizer-astral-forge/tree/usvfs-astral-forge) shipped with this fork fixes five bugs reported by Illustar0, author of [Faster USVFS](https://github.com/Illustar0/usvfs): the Event handle leaked by each thread, paths through 8.3 aliases, a process ending itself, dead processes left in the process list, and `\\?\` searches. The fixes were written again from those reports; no code was copied.
 
 Code taken from other forks and pull requests, under the same license:
 
