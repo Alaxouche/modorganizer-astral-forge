@@ -201,6 +201,11 @@ UsvfsConnector::UsvfsConnector()
 
   m_OtherInstanceCheck.setInterval(2000);
   connect(&m_OtherInstanceCheck, &QTimer::timeout, this, [this] {
+    // a build that runs decides for itself
+    std::unique_lock lock(m_BuildMutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+      return;
+    }
     if (otherInstanceRunning()) {
       log::debug("another Mod Organizer is running, the VFS will be rebuilt");
       forgetLastMapping();
@@ -373,7 +378,68 @@ void UsvfsConnector::forgetLastMapping()
   m_HasLastMapping = false;
   m_LastMapping.clear();
   m_LastFolders.clear();
-  m_OtherInstanceCheck.stop();
+  checkOtherInstances(false);
+}
+
+void UsvfsConnector::checkOtherInstances(bool on)
+{
+  const auto apply = [this, on] {
+    if (on) {
+      m_OtherInstanceCheck.start();
+    } else {
+      m_OtherInstanceCheck.stop();
+    }
+  };
+  if (QThread::currentThread() == thread()) {
+    apply();
+  } else {
+    QMetaObject::invokeMethod(this, apply, Qt::QueuedConnection);
+  }
+}
+
+void UsvfsConnector::readSettings()
+{
+  std::scoped_lock lock(m_BuildMutex);
+  m_Overwrite      = QDir::toNativeSeparators(Settings::instance().paths().overwrite());
+  m_RefreshThreads = Settings::instance().refreshThreadCount();
+}
+
+void UsvfsConnector::buildAhead(
+    const MappingType& mapping,
+    const std::vector<std::pair<std::wstring, size_t>>& fileCounts)
+{
+  if (otherInstanceRunning()) {
+    log::debug("another Mod Organizer is running, the VFS is not built ahead");
+    return;
+  }
+  log::debug("building the VFS ahead of a launch");
+  updateMapping(mapping, &fileCounts);
+}
+
+bool UsvfsConnector::buildsAside()
+{
+  // looked up rather than imported: the official usvfs has no such export
+  static const bool aside = GetProcAddress(GetModuleHandleW(L"usvfs_x64.dll"),
+                                           "usvfsPublishMappings") != nullptr;
+  return aside;
+}
+
+std::vector<DWORD> UsvfsConnector::vfsProcesses()
+{
+  size_t count  = 0;
+  DWORD* buffer = nullptr;
+  if (!::usvfsGetVFSProcessList2(&count, &buffer)) {
+    return {};
+  }
+  const DWORD self = GetCurrentProcessId();
+  std::vector<DWORD> others;
+  for (size_t i = 0; i < count; ++i) {
+    if (buffer[i] != self) {
+      others.push_back(buffer[i]);
+    }
+  }
+  std::free(buffer);
+  return others;
 }
 
 // The time of a folder is read before its entries are listed, so a change made while
@@ -490,7 +556,7 @@ UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping)
   std::vector<char> states(m_LastFolders.size(), Same);
   if (!m_LastFolders.empty()) {
     const std::size_t threads =
-        std::clamp<std::size_t>(Settings::instance().refreshThreadCount(), 1, 16);
+        std::clamp<std::size_t>(static_cast<std::size_t>(m_RefreshThreads), 1, 16);
     const std::size_t chunk = (m_LastFolders.size() + threads - 1) / threads;
     std::vector<std::thread> workers;
     for (std::size_t first = 0; first < m_LastFolders.size(); first += chunk) {
@@ -547,13 +613,22 @@ UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping)
 void UsvfsConnector::linkMappings(const MappingType& mapping, size_t from,
                                   bool showProgress, WalkResults* walked)
 {
+  // the status bar shows where the build is; a build on the main thread also shows a
+  // window that can cancel it
+  const bool onMainThread = QThread::currentThread() == thread();
   std::unique_ptr<QProgressDialog> progress;
-  if (showProgress) {
+  if (showProgress && onMainThread) {
     progress = std::make_unique<QProgressDialog>(qApp->activeWindow());
     progress->setLabelText(tr("Preparing vfs"));
     progress->setMaximum(static_cast<int>(mapping.size() - from));
     progress->show();
   }
+  m_BuildTotal = mapping.size() - from;
+  m_BuildDone  = 0;
+  ON_BLOCK_EXIT([this] {
+    m_BuildTotal = 0;
+    m_BuildDone  = 0;
+  });
 
   int value = 0;
   for (size_t i = from; i < mapping.size(); ++i) {
@@ -567,7 +642,9 @@ void UsvfsConnector::linkMappings(const MappingType& mapping, size_t from,
       }
       progress->setValue(value);
     }
-    if (++value % 10 == 0) {
+    ++value;
+    m_BuildDone = static_cast<size_t>(value);
+    if (onMainThread && value % 10 == 0) {
       QCoreApplication::processEvents();
     }
 
@@ -633,10 +710,14 @@ void UsvfsConnector::updateMapping(
 
   static const bool verify = qEnvironmentVariableIsSet("MO2_VERIFY_VFS_REUSE");
 
+  std::scoped_lock lock(m_BuildMutex);
+  if (QThread::currentThread() == thread()) {
+    readSettings();
+  }
+
   // the overwrite mapping and everything after it make the tail
-  const QString overwrite =
-      QDir::toNativeSeparators(Settings::instance().paths().overwrite());
-  size_t tailStart = mapping.size();
+  const QString& overwrite = m_Overwrite;
+  size_t tailStart         = mapping.size();
   for (size_t i = 0; i < mapping.size(); ++i) {
     if (mapping[i].source.compare(overwrite, Qt::CaseInsensitive) == 0) {
       tailStart = i;
@@ -644,7 +725,18 @@ void UsvfsConnector::updateMapping(
     }
   }
 
-  const Reuse reuse = (tailStart == m_TailStart) ? howToReuse(mapping) : Reuse::None;
+  Reuse reuse = (tailStart == m_TailStart) ? howToReuse(mapping) : Reuse::None;
+
+  // Relinking the tail adds to the tree the running programs read. A usvfs that builds
+  // aside builds a new tree for them instead, which they move to at the next launch.
+  if (reuse == Reuse::Tail && buildsAside()) {
+    if (const size_t running = vfsProcessCount(); running > 0) {
+      log::info("{} program(s) run in the VFS, rebuilding it aside rather than "
+                "relinking the overwrite",
+                running);
+      reuse = Reuse::None;
+    }
+  }
 
   if (reuse != Reuse::None) {
     if (reuse == Reuse::Tail) {
@@ -777,7 +869,7 @@ void UsvfsConnector::updateMapping(
   m_LastMapping    = mapping;
   m_HasLastMapping = true;
 
-  m_OtherInstanceCheck.start();
+  checkOtherInstances(true);
 
   const auto listed = std::count(results.isListed.begin(), results.isListed.end(), 1);
   log::info("VFS built from {} mappings ({} from listings) and {} folders in {} ms "

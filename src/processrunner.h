@@ -164,6 +164,8 @@ private:
   spawn::SpawnParameters m_sp;
   QString m_customOverwrite;
   ForcedLibraries m_forcedLibraries;
+  // run without the VFS, on files linked into the game folders
+  bool m_withoutVFS = false;
   QString m_profileName;
   UILocker::Reasons m_lockReason;
   WaitFlags m_waitFlags;

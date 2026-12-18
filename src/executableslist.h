@@ -48,7 +48,10 @@ public:
     ShowInToolbar        = 0x02,
     UseApplicationIcon   = 0x04,
     Hide                 = 0x08,
-    MinimizeToSystemTray = 0x16
+    MinimizeToSystemTray = 0x16,
+    // run without the VFS, the files linked into the game folders (LinkDeployment);
+    // 0x10 is part of MinimizeToSystemTray
+    NoVFS = 0x20
   };
 
   Q_DECLARE_FLAGS(Flags, Flag);
@@ -79,6 +82,7 @@ public:
   bool usesOwnIcon() const;
   bool minimizeToSystemTray() const;
   bool hide() const;
+  bool runsWithoutVFS() const;
 
   void mergeFrom(const Executable& other);
 

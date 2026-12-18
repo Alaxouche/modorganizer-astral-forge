@@ -8,6 +8,7 @@
 #include <iplugingame.h>
 #include <log.h>
 #include <report.h>
+#include <scopeguard.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -573,6 +574,7 @@ ProcessRunner& ProcessRunner::setFromExecutable(const Executable& exe)
   setSteamID(exe.steamAppID());
   setCustomOverwrite(customOverwrite);
   setForcedLibraries(forcedLibraries);
+  m_withoutVFS = exe.runsWithoutVFS();
 
   return *this;
 }
@@ -761,9 +763,9 @@ std::optional<ProcessRunner::Results> ProcessRunner::runShell()
 namespace
 {
 
-// what makes the game crash or run slower, told before it starts: enabled plugins
-// with a master that is missing or disabled (for the programs of the game folder, the
-// game and its launchers), and the usvfs hook counters left on
+// what makes the game crash or run slower, told before it starts, for the programs of
+// the game folder (the game and its launchers): enabled plugins with a master that is
+// missing or disabled, and the usvfs hook counters left on
 bool checkBeforeLaunch(QWidget* parent, const spawn::SpawnParameters& sp,
                        OrganizerCore& core)
 {
@@ -797,7 +799,9 @@ bool checkBeforeLaunch(QWidget* parent, const spawn::SpawnParameters& sp,
 
   const QString stats = QDir(QCoreApplication::applicationDirPath())
                             .absoluteFilePath("usvfs_stats.enable");
-  if (sp.hooked && QFileInfo::exists(stats)) {
+  // the counters are turned on to measure a tool too (Tools > VFS activity): only the
+  // game and its launchers ask
+  if (inGameFolder && sp.hooked && QFileInfo::exists(stats)) {
     problems.append(QObject::tr("The usvfs hook counters are on: every call through "
                                 "the virtual file system is counted, which slows the "
                                 "game. Delete %1 to turn them off.")
@@ -845,9 +849,19 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   // a plugin doesn't want the program to run (such as when checkFNIS fails to
   // run FNIS and the user clicks cancel)
   if (!m_core.beforeRun(m_sp.binary, m_sp.currentDirectory, m_sp.arguments,
-                        m_profileName, m_customOverwrite, m_forcedLibraries)) {
+                        m_profileName, m_customOverwrite, m_forcedLibraries,
+                        m_withoutVFS)) {
     return Error;
   }
+
+  // the links are removed if the program does not start
+  m_sp.linked  = m_withoutVFS;
+  bool started = false;
+  ON_BLOCK_EXIT([&] {
+    if (m_sp.linked && !started) {
+      m_core.removeLinks();
+    }
+  });
 
   // parent widget used for any dialog popped up while checking for things
   QWidget* parent = (m_ui ? m_ui->mainWindow() : nullptr);
@@ -866,13 +880,19 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   }
 
   // if the executable is inside the mods folder another instance of
-  // ModOrganizer.exe is spawned instead to launch it
-  adjustForVirtualized(game, m_sp, settings);
+  // ModOrganizer.exe is spawned instead to launch it; on links, it runs from there
+  if (!m_sp.linked) {
+    adjustForVirtualized(game, m_sp, settings);
+  }
 
   // run the binary
   m_handle.reset(startBinary(parent, m_sp));
   if (m_handle.get() == INVALID_HANDLE_VALUE) {
     return Error;
+  }
+  started = true;
+  if (m_sp.linked) {
+    m_core.linkDeployment().attach(m_handle.get());
   }
 
   return {};

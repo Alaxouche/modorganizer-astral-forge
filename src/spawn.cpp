@@ -457,7 +457,7 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
 
   const DWORD flags = CREATE_BREAKAWAY_FROM_JOB;
 
-  if (sp.hooked) {
+  if (sp.hooked && !sp.linked) {
     success = ::usvfsCreateProcessHooked(
         nullptr, const_cast<wchar_t*>(wcommandLine.c_str()), nullptr, nullptr,
         inheritHandles, flags, nullptr, wcwd.c_str(), &si, &pi);

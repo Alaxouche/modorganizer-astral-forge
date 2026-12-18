@@ -3,6 +3,8 @@
 
 #include <QProgressBar>
 #include <QStatusBar>
+#include <QTimer>
+#include <QToolButton>
 
 struct APIStats;
 class APIUserAccount;
@@ -48,6 +50,10 @@ public:
   void checkSettings(const Settings& settings);
   void updateNormalMessage(OrganizerCore& core);
 
+  // shows what runs in the background: a refresh, a VFS build, the programs that run
+  // in the VFS (a click lists them)
+  void watchActivity(OrganizerCore& core);
+
 protected:
   void showEvent(QShowEvent* e);
   void hideEvent(QHideEvent* e);
@@ -61,8 +67,13 @@ private:
   StatusBarAction* m_notifications;
   StatusBarAction* m_update;
   QLabel* m_api;
+  QToolButton* m_activity;
+  QTimer m_activityTimer;
+  OrganizerCore* m_core;
 
   void visibilityChanged(bool visible);
+  void updateActivity();
+  void showVFSProcesses();
 };
 
 #endif  // MO_STATUSBAR_H

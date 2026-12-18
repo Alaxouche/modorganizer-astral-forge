@@ -88,6 +88,9 @@ void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
     if (map["hide"].toBool())
       flags |= Executable::Hide;
 
+    if (map["novfs"].toBool())
+      flags |= Executable::NoVFS;
+
     if (map.contains("custom")) {
       // the "custom" setting only exists in older versions
       needsUpgrade = true;
@@ -121,6 +124,7 @@ void ExecutablesList::store(Settings& s)
     map["toolbar"]              = item.isShownOnToolbar();
     map["ownicon"]              = item.usesOwnIcon();
     map["hide"]                 = item.hide();
+    map["novfs"]                = item.runsWithoutVFS();
     map["binary"]               = item.binaryInfo().filePath();
     map["arguments"]            = item.arguments();
     map["workingDirectory"]     = item.workingDirectory();
@@ -368,6 +372,10 @@ void ExecutablesList::dump() const
       flags.push_back("minimizeToSystemTray");
     }
 
+    if (e.flags() & Executable::NoVFS) {
+      flags.push_back("novfs");
+    }
+
     log::debug(" . executable '{}'\n"
                "    binary: {}\n"
                "    arguments: {}\n"
@@ -480,6 +488,11 @@ bool Executable::minimizeToSystemTray() const
 bool Executable::hide() const
 {
   return m_flags.testFlag(Hide);
+}
+
+bool Executable::runsWithoutVFS() const
+{
+  return m_flags.testFlag(NoVFS);
 }
 
 void Executable::mergeFrom(const Executable& other)

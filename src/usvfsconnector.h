@@ -38,6 +38,7 @@ along with Mod
 #include <atomic>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <uibase/executableinfo.h>
 #include <uibase/filemapping.h>
@@ -95,10 +96,36 @@ public:
   ~UsvfsConnector();
 
   // fileCounts, the path of each origin of the directory structure and how many files
-  // it has, sizes the tree before it is linked
+  // it has, sizes the tree before it is linked. It can be called on any thread, one
+  // call at a time (a second waits for the first); off the main thread, readSettings()
+  // must have been called on it before.
   void updateMapping(
       const MappingType& mapping,
       const std::vector<std::pair<std::wstring, size_t>>* fileCounts = nullptr);
+
+  // reads, on the main thread, the settings a build uses
+  void readSettings();
+
+  // updateMapping for a launch to come, on any thread: nothing is done while another
+  // Mod Organizer shares the VFS
+  void buildAhead(const MappingType& mapping,
+                  const std::vector<std::pair<std::wstring, size_t>>& fileCounts);
+
+  // Whether the usvfs DLL builds a new tree aside while programs run on the one they
+  // use, which they move to only when a program is started (usvfsPublishMappings). The
+  // VFS can then be built at any time, before the launch that needs it.
+  static bool buildsAside();
+
+  // the programs running in the VFS, Mod Organizer left out
+  static std::vector<DWORD> vfsProcesses();
+  static size_t vfsProcessCount() { return vfsProcesses().size(); }
+
+  // where the build that runs is: the mappings linked and how many there are, 0 and 0
+  // when no build runs
+  std::pair<size_t, size_t> buildProgress() const
+  {
+    return {m_BuildDone.load(), m_BuildTotal.load()};
+  }
 
   void updateParams(MOBase::log::Levels logLevel, env::CoreDumpTypes coreDumpType,
                     const QString& crashDumpsPath, std::chrono::seconds spawnDelay,
@@ -133,7 +160,16 @@ private:
     Tail
   };
 
-  bool m_HasLastMapping = false;
+  // held by a build, which can run off the main thread
+  std::recursive_mutex m_BuildMutex;
+  std::atomic<size_t> m_BuildDone{0};
+  std::atomic<size_t> m_BuildTotal{0};
+
+  // the settings a build reads, read on the main thread
+  QString m_Overwrite;
+  int m_RefreshThreads = 1;
+
+  std::atomic<bool> m_HasLastMapping = false;
   MappingType m_LastMapping;
   std::vector<MappedFolder> m_LastFolders;
   size_t m_TailStart = 0;
@@ -142,6 +178,8 @@ private:
   QTimer m_OtherInstanceCheck;
 
   void forgetLastMapping();
+  // starts or stops m_OtherInstanceCheck from any thread
+  void checkOtherInstances(bool on);
   Reuse howToReuse(const MappingType& mapping);
   // Walks a mapping. With listing, also lists what a directory mapping holds as
   // usvfsVirtualLinkDirectoryListing takes it, and sets isListed when every folder of

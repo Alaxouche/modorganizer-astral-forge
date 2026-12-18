@@ -49,7 +49,9 @@ struct SpawnParameters
   QString arguments;
   QDir currentDirectory;
   QString steamAppID;
-  bool hooked   = false;
+  bool hooked = false;
+  // run on files linked into the game folders (LinkDeployment): not hooked
+  bool linked   = false;
   HANDLE stdOut = INVALID_HANDLE_VALUE;
   HANDLE stdErr = INVALID_HANDLE_VALUE;
 };
