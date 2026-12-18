@@ -21,6 +21,25 @@ public:
   static constexpr const char* ModText      = "mod";
   static constexpr const char* DownloadText = "download";
 
+  // the mods or downloads of a drag, by path, so that another Mod Organizer window
+  // (another process) can use them: the rows of the standard item data are only
+  // meaningful in the list they come from
+  static constexpr const char* ItemsMime = "application/x-mo2-items";
+
+  struct Item
+  {
+    QString path;  // mod folder or archive
+    QString name;  // mod name or archive file name
+    bool enabled = false;
+  };
+
+  // adds the items of a drag started in this process
+  static void addItems(QMimeData* mimeData, bool mods, const std::vector<Item>& items);
+
+  // the items of a drag started in another process; false if there are none
+  static bool foreignItems(const QMimeData* mimeData, bool& mods,
+                           std::vector<Item>& items);
+
 public:
   struct RelativeUrl
   {
@@ -61,6 +80,11 @@ public:
   //
   bool isExternalFolderDrop() const;
 
+  // returns true if these data are mods or downloads dragged from another
+  // Mod Organizer window
+  //
+  bool isForeignDrop() const { return m_foreign; }
+
   const auto& rows() const { return m_rows; }
   const auto& download() const { return m_download; }
   const auto& localUrls() const { return m_localUrls; }
@@ -84,6 +108,9 @@ private:
 
   // external URL
   QUrl m_url;
+
+  // items from another process
+  bool m_foreign = false;
 };
 
 #endif

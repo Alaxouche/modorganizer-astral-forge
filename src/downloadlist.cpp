@@ -106,6 +106,25 @@ QMimeData* DownloadList::mimeData(const QModelIndexList& indexes) const
 {
   QMimeData* result = QAbstractItemModel::mimeData(indexes);
   result->setData("text/plain", ModListDropInfo::DownloadText);
+
+  // the archives by path, for another Mod Organizer window
+  std::vector<int> rows;
+  for (const QModelIndex& index : indexes) {
+    if (index.row() < m_manager.numTotalDownloads() &&
+        std::find(rows.begin(), rows.end(), index.row()) == rows.end()) {
+      rows.push_back(index.row());
+    }
+  }
+  std::sort(rows.begin(), rows.end());
+  std::vector<ModListDropInfo::Item> items;
+  for (int row : rows) {
+    try {
+      items.push_back({m_manager.getFilePath(row), m_manager.getFileName(row), false});
+    } catch (const std::exception&) {
+      // removed meanwhile
+    }
+  }
+  ModListDropInfo::addItems(result, false, items);
   return result;
 }
 

@@ -53,7 +53,7 @@ Times are from the 3,600 mod list on the 2.5.2 branch, where these changes were 
 - **Plugin headers.** A forced refresh no longer opens every plugin. What the headers hold, the blueprint flag and the form and header versions included, is kept for as long as the directory structure shows the same time for the file. ESP::File stays the only parser.
 - **Forced refresh.** Each correction of the order read from disk notified the views and every `onPluginMoved` listener. bsplugins sent each move back through `setPriority()`, which made the refresh after a run take seconds. A forced refresh now reports the result once, at the end. The number of moves is logged.
 - **Moves.** `setPluginPriority()` and `fixPluginRelationships()` no longer copy every plugin entry to count them, and the moved plugin is looked up in the masters instead of compared with each one.
-- **Fewer refreshes.** After a run, the plugin list is not refreshed a second time when the plugin list files still hold what the first refresh saved. Enabling a mod with no plugin or archive at its root no longer refreshes the plugin list.
+- **Fewer refreshes.** Enabling a mod with no plugin or archive at its root no longer refreshes the plugin list.
 
 ### Launching a program
 
@@ -61,12 +61,14 @@ Times are from the 3,600 mod list on the 2.5.2 branch, where these changes were 
 - **Folder reading buffers.** Each thread that reads mod folders kept a 1 MiB buffer per level of depth for as long as MO2 runs, about 100 MB for ten threads. The buffers are 64 KiB; a folder that does not fit is read in more calls.
 - **VFS from the walk.** The walk that records the folder times also lists the files, and gives these listings to usvfs (`usvfsVirtualLinkDirectoryListing`) instead of letting usvfs read every mod folder again. The walk runs on up to 8 threads. VFS build: 11.7-12.1 s to 7.9-8.3 s.
 - **VFS tree size.** usvfs keeps the tree in shared memory that starts at 4 MiB and is doubled, with a full copy of the tree, each time it is full: six times for 400,000 entries. MO2 now sizes it once before linking, from the file counts of the directory structure (`usvfsVirtualLinkReserve`). The log line of the build says whether the tree was sized ahead.
+- **VFS rebuilt while a program runs.** With usvfs astral-forge.14, building the VFS again to start one more program no longer empties the tree under the programs already running. A tool started meanwhile by one of them (LODGen by DynDOLOD) could find none of the mod files and the next build could hang. The new tree is linked apart and taken up by every process when the next program starts. The clear of the old tree, 4.4 s for 450,000 entries, is gone from each rebuild.
 - **Before launching.** A program of the game folder (the game, its launchers, the script extender loader) is not started without a question when enabled plugins need a master that is missing or disabled, and no program run through the VFS when `usvfs_stats.enable` (the usvfs hook counters, which slow the game) is next to the exe.
 
 ### Several Mod Organizer installations
 
 - **One primary process per folder.** The primary process key and the VFS instance name include a hash of the folder of `ModOrganizer.exe`. Mod Organizers installed in different folders (one per game or modlist) can now run at the same time, and each receives its own `nxm` links. The VFS reuse check only counts Mod Organizers of the same folder.
 - **Messages from other processes.** They are received on their own thread. When the UI thread was busy for more than 5 s, an `nxm` link was lost with "failed to receive data from secondary process".
+- **`nxm` links go to the open Mod Organizer.** The Nexus download handler starts the Mod Organizer registered for the game in `nxmhandler.ini` (or `downloadhandler.ini`), which is not always the one open. When that one is started with an `nxm` link and is not already running, it passes the link to a running Mod Organizer of another folder that is registered for the same game, and closes. The download no longer lands in an instance that was not open.
 
 ### Features
 
@@ -77,6 +79,7 @@ Times are from the 3,600 mod list on the 2.5.2 branch, where these changes were 
 - **Removing them from the installed mods.** Tools > "Remove Files No Game Reads From the Mods..." looks for them in every mod on several threads, lists them by mod and moves them to the Recycle Bin once confirmed (`meta.ini` stays, and so do mods made of such files only).
 - **Many small files.** A mod of 1,000 files or more, 1 MiB each or less on average, is extracted by four readers of the archive at once, each with a share of the files: its time goes into creating the files (about 1 ms each with an antivirus), which then overlaps. 30,000 files of 3 KB: 25-35 s to 11 s from a zip, 31-34 s to 13 s from a solid 7z. Other archives, and archives that cannot be opened a second time, are extracted once as before.
 - **LOOT button.** Hidden when the game has no sort mechanism.
+- **Drag and drop between windows.** Mods and downloads dragged from one Mod Organizer window to another carry their paths, not only their rows. Dropped downloads are installed one after the other in the other instance; dropped mods are copied there, with a progress window, at the drop position and with their enabled state. Mods with a name the other instance already has are skipped and listed. A drag from an official build, which only carries rows (read by the other window as its own rows, which installed the wrong file), is refused.
 - **Undo moves.** Ctrl+Z, or "Undo last move" in the context menu, puts the mods of the last move made in the list (drag and drop, send to, Ctrl+Up/Down) back where they were, up to 50 moves back. Moves made by plugins are not undone; changing profile clears the moves.
 - **Pause and resume all.** The download list's context menu has "Pause N Downloads" and "Resume N Paused Downloads", shown when some downloads are running or paused.
 
@@ -87,6 +90,10 @@ Times are from the 3,600 mod list on the 2.5.2 branch, where these changes were 
 - **Second restart.** A restart (another instance, a setting that needs it) runs the event loop again on the same application. Qt 6 `exit()` emits `aboutToQuit`, and Qt WebEngine deletes its shared OpenGL context from that signal without creating it again, so the second restart of a session could crash. A restart no longer emits it; the real quit still does.
 - **Downloads waiting for the Nexus login.** The nxm links clicked during the login are started from a copy of the list: a link added during the loop was dropped by the `clear()` after it. A link clicked twice while waiting is downloaded once.
 - **Paused downloads.** The end of the network reply of a paused download is no longer checked as a failed download.
+- **Plugin list after a program run.** Bethesda Plugin Manager subscribes to the next refresh again each time the plugin list is refreshed. After a run, the plugin list was refreshed from the post refresh callbacks, where a new subscription is dropped with them, and the second refresh was skipped. From the first program run on, plugins added or removed in the list (even with F5) did not show until MO2 was restarted. The second refresh is made again.
+- **Virtual file tree after a toggle.** Enabling or disabling mods changes the directory structure in place; the virtual file tree given to plugins (`IOrganizer::virtualFileTree`) was only rebuilt after a full refresh, so plugins that read it saw the files of the previous state.
+- **Mod state change after a removal.** A state change queued for a mod index that a removal made invalid is skipped ("invalid mod index" error).
+- **Variable refresh rate.** Qt WebEngine ran Chromium with the GPU inside MO2, which can make some monitors switch their variable refresh rate mode (locked at 60 Hz) whenever MO2 is in the foreground. It now renders without the GPU. `MO2_WEB_GPU=1` gives the GPU back.
 
 ### Linux (Wine, Proton)
 
@@ -130,6 +137,7 @@ These are for testing and troubleshooting. None is needed in normal use.
 
 | Variable | Effect |
 |---|---|
+| `MO2_WEB_GPU=1` | let Qt WebEngine use the GPU |
 | `MO2_VFS_NO_LISTING` | link the VFS from disk, without the listings of the walk |
 | `MO2_VFS_NO_RESERVE` | do not size the VFS tree before linking |
 | `MO2_VFS_REUSE_IGNORE_OTHERS` | ignore other Mod Organizers in the VFS reuse check (for test copies with their own VFS name) |

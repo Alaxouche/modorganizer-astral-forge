@@ -664,6 +664,29 @@ QMimeData* ModList::mimeData(const QModelIndexList& indexes) const
 {
   QMimeData* result = QAbstractItemModel::mimeData(indexes);
   result->setData("text/plain", ModListDropInfo::ModText);
+
+  // the mods by folder, in priority order, for another Mod Organizer window
+  if (m_Profile != nullptr) {
+    std::vector<int> rows;
+    for (const QModelIndex& index : indexes) {
+      if (index.column() == 0 &&
+          std::find(rows.begin(), rows.end(), index.row()) == rows.end()) {
+        rows.push_back(index.row());
+      }
+    }
+    std::sort(rows.begin(), rows.end(), [this](int a, int b) {
+      return m_Profile->getModPriority(a) < m_Profile->getModPriority(b);
+    });
+    std::vector<ModListDropInfo::Item> items;
+    for (int row : rows) {
+      ModInfo::Ptr info = ModInfo::getByIndex(row);
+      if (info->isRegular()) {
+        items.push_back({info->absolutePath(), info->name(),
+                         m_Profile->modEnabled(static_cast<unsigned int>(row))});
+      }
+    }
+    ModListDropInfo::addItems(result, true, items);
+  }
   return result;
 }
 
@@ -1232,7 +1255,10 @@ bool ModList::dropMimeData(const QMimeData* mimeData, Qt::DropAction action, int
   if (dropInfo.isLocalFileDrop()) {
     return dropLocalFiles(dropInfo, row, parent);
   } else {
-    if (dropInfo.isModDrop()) {
+    if (dropInfo.isForeignDrop()) {
+      emit foreignItemsDropped(mimeData->data(ModListDropInfo::ItemsMime),
+                               dropPriority);
+    } else if (dropInfo.isModDrop()) {
       changeModPriority(dropInfo.rows(), dropPriority);
     } else if (dropInfo.isDownloadDrop()) {
       emit downloadArchiveDropped(dropInfo.download(), dropPriority);

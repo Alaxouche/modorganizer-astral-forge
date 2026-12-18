@@ -1414,12 +1414,7 @@ void OrganizerCore::refreshESPList(bool force)
         try {
           m_PluginList.refresh(m_CurrentProfile->name(), *m_DirectoryStructure,
                                m_CurrentProfile->getLockedOrderFileName(), force);
-
-          if (m_InRefreshCallbacks && force) {
-            m_FreshPluginListFiles = pluginListFilesState();
-          }
         } catch (const std::exception& e) {
-          m_FreshPluginListFiles.reset();
           reportError(tr("Failed to refresh list of esps: %1").arg(e.what()));
         }
       },
@@ -1464,33 +1459,15 @@ void OrganizerCore::refreshBSAList()
 void OrganizerCore::refreshLists()
 {
   if ((m_CurrentProfile != nullptr) && m_DirectoryStructure->isPopulated()) {
-    if (m_InRefreshCallbacks && m_FreshPluginListFiles &&
-        *m_FreshPluginListFiles == pluginListFilesState()) {
-      log::debug("plugin list already refreshed against this structure");
-    } else {
-      refreshESPList(true);
-    }
+    // always, even when a post refresh callback (after a run) refreshed it already:
+    // plugins such as bsplugins subscribe again to the next refresh from the plugin
+    // list's refreshed callback, and a subscription made while the post refresh
+    // callbacks run is dropped with them. Skipping this one left bsplugins without
+    // refreshes for the rest of the session after the first program run.
+    refreshESPList(true);
     refreshBSAList();
   }  // no point in refreshing lists if no files have been added to the directory
      // tree
-}
-
-QString OrganizerCore::pluginListFilesState() const
-{
-  // the contents, not the times: bsplugins rewrites lockedorder.txt with the same
-  // contents on each of its refreshes
-  QString state = m_CurrentProfile->name();
-  for (const QString& path : {m_CurrentProfile->getPluginsFileName(),
-                              m_CurrentProfile->getLoadOrderFileName(),
-                              m_CurrentProfile->getLockedOrderFileName()}) {
-    QFile file(path);
-    const QByteArray hash =
-        file.open(QIODevice::ReadOnly)
-            ? QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha1).toHex()
-            : QByteArray("missing");
-    state += QString("|%1:%2").arg(path, QString::fromLatin1(hash));
-  }
-  return state;
 }
 
 void OrganizerCore::updateModActiveState(int index, bool active)
@@ -1574,12 +1551,11 @@ void OrganizerCore::updateModsInDirectoryStructure(
 {
   std::vector<DirectoryRefresher::EntryInfo> entries;
 
-  // the structure changes in place, so no plugin list refreshed meanwhile is fresh
-  m_FreshPluginListFiles.reset();
-  const bool inRefreshCallbacks = m_InRefreshCallbacks;
-  m_InRefreshCallbacks          = false;
+  // the structure changes in place: the virtual file tree plugins read (bsplugins
+  // builds its plugin list from it) is built again on its next use
+  m_VirtualFileTree.invalidate();
   ON_BLOCK_EXIT([&]() {
-    m_InRefreshCallbacks = inRefreshCallbacks;
+    m_VirtualFileTree.invalidate();
   });
 
   for (auto idx : modInfo.keys()) {
@@ -1806,8 +1782,6 @@ void OrganizerCore::onDirectoryRefreshed()
   m_DirectoryUpdate = false;
 
   log::debug("running post refresh tasks");
-  m_InRefreshCallbacks = true;
-  m_FreshPluginListFiles.reset();
   m_OnNextRefreshCallbacks();
   m_OnNextRefreshCallbacks.disconnect_all_slots();
 
@@ -1815,9 +1789,6 @@ void OrganizerCore::onDirectoryRefreshed()
     log::debug("refreshing lists");
     refreshLists();
   }
-
-  m_InRefreshCallbacks = false;
-  m_FreshPluginListFiles.reset();
 
   emit directoryStructureReady();
 
@@ -1889,12 +1860,11 @@ void OrganizerCore::modPrioritiesChanged(const QModelIndexList& indices)
 
 void OrganizerCore::modStatusChanged(unsigned int index)
 {
-  // the structure changes in place, so no plugin list refreshed meanwhile is fresh
-  m_FreshPluginListFiles.reset();
-  const bool inRefreshCallbacks = m_InRefreshCallbacks;
-  m_InRefreshCallbacks          = false;
+  // the structure changes in place: the virtual file tree plugins read (bsplugins
+  // builds its plugin list from it) is built again on its next use
+  m_VirtualFileTree.invalidate();
   ON_BLOCK_EXIT([&]() {
-    m_InRefreshCallbacks = inRefreshCallbacks;
+    m_VirtualFileTree.invalidate();
   });
 
   try {
@@ -1936,12 +1906,24 @@ void OrganizerCore::modStatusChanged(unsigned int index)
 
 void OrganizerCore::modStatusChanged(QList<unsigned int> index)
 {
-  // the structure changes in place, so no plugin list refreshed meanwhile is fresh
-  m_FreshPluginListFiles.reset();
-  const bool inRefreshCallbacks = m_InRefreshCallbacks;
-  m_InRefreshCallbacks          = false;
+  // an index queued before mods were removed can be past the end of the list
+  index.removeIf([](unsigned int idx) {
+    if (idx >= ModInfo::getNumMods()) {
+      log::debug("mod state change for index {} skipped, the list has {} mods", idx,
+                 ModInfo::getNumMods());
+      return true;
+    }
+    return false;
+  });
+  if (index.isEmpty()) {
+    return;
+  }
+
+  // the structure changes in place: the virtual file tree plugins read (bsplugins
+  // builds its plugin list from it) is built again on its next use
+  m_VirtualFileTree.invalidate();
   ON_BLOCK_EXIT([&]() {
-    m_InRefreshCallbacks = inRefreshCallbacks;
+    m_VirtualFileTree.invalidate();
   });
 
   try {
@@ -2169,11 +2151,6 @@ void OrganizerCore::savePluginList()
 
         m_PluginList.saveTo(m_CurrentProfile->getLockedOrderFileName());
         m_PluginList.saveLoadOrder(*m_DirectoryStructure);
-
-        // the files now hold what the list holds
-        if (m_FreshPluginListFiles) {
-          m_FreshPluginListFiles = pluginListFilesState();
-        }
       },
       RefreshCallbackGroup::CORE, RefreshCallbackMode::RUN_NOW_IF_POSSIBLE);
 }

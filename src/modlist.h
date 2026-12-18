@@ -357,6 +357,11 @@ signals:
   //
   void externalFolderDropped(const QUrl& url, int priority);
 
+  // emitted when mods or downloads of another Mod Organizer window are dropped on
+  // the mod list (ModListDropInfo::ItemsMime data)
+  //
+  void foreignItemsDropped(const QByteArray& items, int priority);
+
 private:
   // retrieve the display name of a mod or convert from a user-provided
   // name to internal name
