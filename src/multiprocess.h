@@ -78,6 +78,14 @@ public:
    **/
   static QString installationId();
 
+  /**
+   * a Mod Organizer of another folder registered for the game of this nxm link
+   * (in nxmhandler.ini or downloadhandler.ini) and running gets the link: the
+   * handler started this one because it was registered first, but the user
+   * expects the one already open. Returns true if the link was sent.
+   **/
+  static bool forwardToOtherInstallation(const QString& nxmLink);
+
 signals:
 
   /**

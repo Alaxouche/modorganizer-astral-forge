@@ -2,6 +2,50 @@
 
 #include "organizercore.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+#include <windows.h>
+
+void ModListDropInfo::addItems(QMimeData* mimeData, bool mods,
+                               const std::vector<Item>& items)
+{
+  QJsonArray array;
+  for (const Item& item : items) {
+    array.append(QJsonObject{
+        {"path", item.path}, {"name", item.name}, {"enabled", item.enabled}});
+  }
+  const QJsonObject object{{"pid", static_cast<qint64>(GetCurrentProcessId())},
+                           {"kind", mods ? "mods" : "downloads"},
+                           {"items", array}};
+  mimeData->setData(ItemsMime, QJsonDocument(object).toJson(QJsonDocument::Compact));
+}
+
+bool ModListDropInfo::foreignItems(const QMimeData* mimeData, bool& mods,
+                                   std::vector<Item>& items)
+{
+  if (!mimeData->hasFormat(ItemsMime)) {
+    return false;
+  }
+  const QJsonObject object =
+      QJsonDocument::fromJson(mimeData->data(ItemsMime)).object();
+  if (object.value("pid").toInteger() == static_cast<qint64>(GetCurrentProcessId())) {
+    return false;
+  }
+  mods = object.value("kind").toString() == "mods";
+  items.clear();
+  for (const QJsonValue& value : object.value("items").toArray()) {
+    const QJsonObject o = value.toObject();
+    Item item{o.value("path").toString(), o.value("name").toString(),
+              o.value("enabled").toBool()};
+    if (!item.path.isEmpty() && !item.name.isEmpty()) {
+      items.push_back(std::move(item));
+    }
+  }
+  return !items.empty();
+}
+
 ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core)
     : m_rows{}, m_download{-1}, m_localUrls{}, m_url{}
 {
@@ -13,6 +57,18 @@ ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core)
   // 3. it contains a single URL to an external folder
   // 4. it contains a single URL to a valid archive for MO2
   try {
+    // from another Mod Organizer window: its rows mean nothing in this list
+    if (mimeData->hasFormat(ItemsMime) &&
+        QJsonDocument::fromJson(mimeData->data(ItemsMime))
+                .object()
+                .value("pid")
+                .toInteger() != static_cast<qint64>(GetCurrentProcessId())) {
+      bool mods = false;
+      std::vector<Item> items;
+      m_foreign = foreignItems(mimeData, mods, items);
+      return;
+    }
+
     if (mimeData->hasUrls()) {
       for (auto& url : mimeData->urls()) {
         auto p = relativeUrl(url);
@@ -95,7 +151,8 @@ ModListDropInfo::relativeUrl(const QUrl& url) const
 
 bool ModListDropInfo::isValid() const
 {
-  return isLocalFileDrop() || isModDrop() || isDownloadDrop() || m_url.isLocalFile();
+  return isLocalFileDrop() || isModDrop() || isDownloadDrop() || m_url.isLocalFile() ||
+         m_foreign;
 }
 
 bool ModListDropInfo::isLocalFileDrop() const

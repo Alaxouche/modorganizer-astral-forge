@@ -24,10 +24,33 @@ int main(int argc, char* argv[])
   return r;
 }
 
+// Qt WebEngine runs Chromium's GPU work inside this process. With a GPU context, the
+// NVIDIA driver treats Mod Organizer as a 3D application: with G-SYNC or another
+// variable refresh rate on for windowed applications, the monitor follows Mod
+// Organizer's frame rate (60 Hz) while it is the active window. The pages it shows
+// (mod descriptions, the Nexus pages read for the Bugs column) do not need the GPU.
+// MO2_WEB_GPU=1 keeps it; flags set by the user in QTWEBENGINE_CHROMIUM_FLAGS stay.
+static void disableWebGpu()
+{
+  if (qEnvironmentVariableIntValue("MO2_WEB_GPU") != 0) {
+    return;
+  }
+  QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+  if (flags.contains("gpu")) {
+    return;
+  }
+  if (!flags.isEmpty()) {
+    flags += ' ';
+  }
+  flags += "--disable-gpu --disable-gpu-compositing";
+  qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
+}
+
 int run(int argc, char* argv[])
 {
   MOShared::SetThisThreadName("main");
   setExceptionHandlers();
+  disableWebGpu();
 
   cl::CommandLine cl;
   if (auto r = cl.process(GetCommandLineW())) {
@@ -63,6 +86,13 @@ int run(int argc, char* argv[])
         QObject::tr("An instance of Mod Organizer is already running"));
 
     return 1;
+  }
+
+  // no Mod Organizer of this folder is open: a link for a game managed by another one
+  // that is open goes there, as it did before each folder had its own primary process
+  if (!multiProcess.secondary() && cl.nxmLink() &&
+      MOMultiProcess::forwardToOtherInstallation(*cl.nxmLink())) {
+    return 0;
   }
 
   // check if the command line wants to run something right now

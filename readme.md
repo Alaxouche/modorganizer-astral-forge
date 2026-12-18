@@ -92,7 +92,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **Forced refresh.** Each correction of the order read from disk rebuilt the plugin indexes and notified the views and every `onPluginMoved` listener. bsplugins sent each move back through `setPriority()`, which froze the UI for 7 to 25 s after a game. A forced refresh now reports the result once, at the end. The number of moves is logged.
 - **Moves.** `setPluginPriority()` no longer copies every plugin entry to count them, and looks the moved plugin up in the masters instead of comparing it with each one.
 - **Name lookups.** The game plugins sort the list by calling `priority(name)` in their comparator, about 90,000 lookups per file written. An index of the exact names answers them first. Writing the plugin lists after a toggle went from 140 ms to 29 ms.
-- **Fewer refreshes.** After a run, the plugin list is not refreshed a second time when the plugin list files still hold what the first refresh saved. Enabling a mod with no plugin or archive at its root no longer refreshes the plugin list.
+- **Fewer refreshes.** Enabling a mod with no plugin or archive at its root no longer refreshes the plugin list.
 - **Toggling a mod.** Only what the toggle changes is redone. A mod with no plugin, archive or plugin `.ini` at its root does not rebuild the plugin and archive lists. Only the files of the toggled mods are sorted again. Plugins are activated once, after the origins are sorted. A mod without plugins: 290-390 ms to 25-70 ms. A mod with an ESP: 660-810 ms to 290-360 ms.
 
 ### Launching a program
@@ -121,6 +121,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 
 - **One primary process per folder.** The primary process key and the VFS instance name include a hash of the folder of `ModOrganizer.exe`. Mod Organizers installed in different folders (one per game or modlist) can now run at the same time, and each receives its own `nxm` links. The VFS reuse check only counts Mod Organizers of the same folder.
 - **Messages from other processes.** They are received on their own thread. When the UI thread was busy for more than 5 s, an `nxm` link was lost with "failed to receive data from secondary process".
+- **`nxm` links go to the open Mod Organizer.** The Nexus download handler starts the Mod Organizer registered for the game in `nxmhandler.ini` (or `downloadhandler.ini`), which is not always the one open. When that one is started with an `nxm` link and is not already running, it passes the link to a running Mod Organizer of another folder that is registered for the same game, and closes. The download no longer lands in an instance that was not open.
 
 ### Mod list
 
@@ -128,6 +129,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **Bugs column.** The count of open bug reports of each mod, read from the Nexus pages in a hidden browser page. It is checked on request for the selected mods, or in the background when turned on. A dash means bug reports are disabled or private.
 - **Bug reports link.** "Open Bug Reports on Nexus" next to "Visit on Nexus".
 - **Removing mods.** Delete, or Remove in the context menu, sends the mods to the Recycle Bin without a confirmation. Holding Shift deletes them permanently, as in the Windows Explorer.
+- **Drag and drop between windows.** Mods and downloads dragged from one Mod Organizer window to another carry their paths, not only their rows. Dropped downloads are installed one after the other in the other instance; dropped mods are copied there, with a progress window, at the drop position and with their enabled state. Mods with a name the other instance already has are skipped and listed. A drag from an official build, which only carries rows (read by the other window as its own rows, which installed the wrong file), is refused.
 - **Undo moves.** Ctrl+Z, or "Undo last move" in the context menu, puts the mods of the last move made in the list (drag and drop, send to, Ctrl+Up/Down) back where they were, up to 50 moves back. Moves made by plugins are not undone; changing profile clears the moves.
 
 ### Downloads
@@ -174,6 +176,10 @@ Settings > Theme turns the themed title bars and dialog buttons off.
 - **Downloads waiting for the Nexus login.** The nxm links clicked during the login are started from a copy of the list: a link added during the loop was dropped by the `clear()` after it. A link clicked twice while waiting is downloaded once.
 - **Paused downloads.** The end of the network reply of a paused download is no longer checked as a failed download.
 - **Removing a download by an invalid index.** The download list is no longer left in a model reset.
+- **Plugin list after a program run.** Bethesda Plugin Manager subscribes to the next refresh again each time the plugin list is refreshed. After a run, the plugin list was refreshed from the post refresh callbacks, where a new subscription is dropped with them, and the second refresh was skipped. From the first program run on, plugins added or removed in the list (even with F5) did not show until MO2 was restarted. The second refresh is made again.
+- **Virtual file tree after a toggle.** Enabling or disabling mods changes the directory structure in place; the virtual file tree given to plugins (`IOrganizer::virtualFileTree`) was only rebuilt after a full refresh, so plugins that read it saw the files of the previous state.
+- **Mod state change after a removal.** A state change queued for a mod index that a removal made invalid is skipped ("invalid mod index" error).
+- **Variable refresh rate.** The hidden browser page of the Bugs column and the Nexus pages ran Chromium with the GPU inside MO2, which made some monitors switch their variable refresh rate mode (locked at 60 Hz) whenever MO2 was in the foreground. Qt WebEngine now renders without the GPU. `MO2_WEB_GPU=1` gives the GPU back.
 
 ### Linux (Wine, Proton)
 
@@ -228,6 +234,7 @@ These are for testing and troubleshooting. None is needed in normal use.
 
 | Variable | Effect |
 |---|---|
+| `MO2_WEB_GPU=1` | let Qt WebEngine (Bugs column, Nexus pages) use the GPU |
 | `MO2_VFS_NO_LISTING` | link the VFS from disk, without the listings of the walk |
 | `MO2_VFS_NO_RESERVE` | do not size the VFS tree before linking |
 | `MO2_VFS_REUSE_IGNORE_OTHERS` | ignore other Mod Organizers in the VFS reuse check (for test copies with their own VFS name) |

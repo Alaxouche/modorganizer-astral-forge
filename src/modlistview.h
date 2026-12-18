@@ -171,6 +171,10 @@ protected:
   //
   void onExternalFolderDropped(const QUrl& url, int priority);
 
+  // mods (copied) or downloads (installed) dropped from another Mod Organizer window
+  //
+  void onForeignItemsDropped(const QByteArray& items, int priority);
+
   // method to react to various key events
   //
   bool moveSelection(int key);

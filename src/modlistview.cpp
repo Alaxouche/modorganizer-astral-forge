@@ -1,12 +1,19 @@
 #include "modlistview.h"
+#include <QMessageBox>
 #include <QMimeData>
+#include <QProgressDialog>
 #include <QProxyStyle>
+#include <QThread>
 #include <QUrl>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <widgetutility.h>
 
+#include "downloadmanager.h"
 #include "filesystemutilities.h"
+#include "profile.h"
 #include <report.h>
+#include <utility.h>
 
 #include "ui_mainwindow.h"
 
@@ -640,6 +647,135 @@ void ModListView::onExternalFolderDropped(const QUrl& url, int priority)
   scrollToAndSelect(indexModelToView(m_core->modList()->index(index, 0)));
 }
 
+void ModListView::onForeignItemsDropped(const QByteArray& data, int priority)
+{
+  QMimeData mime;
+  mime.setData(ModListDropInfo::ItemsMime, data);
+  bool mods = false;
+  std::vector<ModListDropInfo::Item> items;
+  if (!ModListDropInfo::foreignItems(&mime, mods, items)) {
+    return;
+  }
+
+  activateWindow();
+  QStringList missing;
+
+  if (!mods) {
+    // downloads of the other window: installed here, in their order
+    int next = priority;
+    for (const auto& item : items) {
+      if (!QFileInfo(item.path).isFile()) {
+        missing.append(item.name);
+        continue;
+      }
+      log::info("installing {} dropped from another Mod Organizer window", item.path);
+      m_core->installArchive(item.path, next, false, nullptr);
+      if (next != -1) {
+        ++next;
+      }
+    }
+    if (!missing.isEmpty()) {
+      QMessageBox::warning(this, tr("Install"),
+                           tr("These archives no longer exist:") + "\n\n" +
+                               missing.join("\n"));
+    }
+    return;
+  }
+
+  // mods of the other window: their folders are copied here, meta.ini included, in
+  // their order and with their enabled state
+  const QDir modsDir(m_core->settings().paths().mods());
+  QStringList skipped;
+  std::vector<const ModListDropInfo::Item*> todo;
+  for (const auto& item : items) {
+    if (!QFileInfo(item.path).isDir()) {
+      missing.append(item.name);
+    } else if (m_core->modList()->getMod(item.name) != nullptr ||
+               modsDir.exists(item.name)) {
+      skipped.append(item.name);
+    } else {
+      todo.push_back(&item);
+    }
+  }
+
+  std::vector<const ModListDropInfo::Item*> copied;
+  if (!todo.empty()) {
+    QProgressDialog progress(this);
+    progress.setWindowTitle(tr("Copy mods"));
+    progress.setRange(0, static_cast<int>(todo.size()));
+    progress.setMinimumDuration(300);
+    progress.setWindowModality(Qt::WindowModal);
+
+    DownloadManager::startDisableDirWatcher();
+    for (std::size_t i = 0; i < todo.size(); ++i) {
+      if (progress.wasCanceled()) {
+        break;
+      }
+      const auto* item = todo[i];
+      progress.setLabelText(
+          tr("Copying %1 (%2 of %3)").arg(item->name).arg(i + 1).arg(todo.size()));
+      progress.setValue(static_cast<int>(i));
+
+      // the copy runs on a pool thread so the window keeps painting
+      const QString source = item->path;
+      const QString target = modsDir.filePath(item->name);
+      QFuture<bool> copy   = QtConcurrent::run([source, target] {
+        return copyDir(source, target, false);
+      });
+      while (!copy.isFinished()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        QThread::msleep(15);
+      }
+      if (copy.result()) {
+        copied.push_back(item);
+      } else {
+        missing.append(item->name);
+      }
+    }
+    progress.setValue(static_cast<int>(todo.size()));
+    DownloadManager::endDisableDirWatcher();
+  }
+
+  if (!copied.empty()) {
+    log::info("copied {} mod(s) dropped from another Mod Organizer window",
+              copied.size());
+    m_core->refresh();
+
+    int next = priority;
+    QList<unsigned int> enable;
+    for (const auto* item : copied) {
+      const unsigned int index = ModInfo::getIndex(item->name);
+      if (index == UINT_MAX) {
+        continue;
+      }
+      if (next != -1) {
+        m_core->modList()->changeModPriority(index, next++);
+      }
+      if (item->enabled) {
+        enable.append(index);
+      }
+    }
+    if (!enable.isEmpty() && m_core->currentProfile() != nullptr) {
+      m_core->currentProfile()->setModsEnabled(enable, {});
+    }
+    const unsigned int last = ModInfo::getIndex(copied.back()->name);
+    if (last != UINT_MAX) {
+      scrollToAndSelect(indexModelToView(m_core->modList()->index(last, 0)));
+    }
+  }
+
+  QStringList report;
+  if (!skipped.isEmpty()) {
+    report.append(tr("Already in this list, not copied:") + "\n" + skipped.join("\n"));
+  }
+  if (!missing.isEmpty()) {
+    report.append(tr("Not copied (missing or failed):") + "\n" + missing.join("\n"));
+  }
+  if (!report.isEmpty()) {
+    QMessageBox::warning(this, tr("Copy mods"), report.join("\n\n"));
+  }
+}
+
 bool ModListView::moveSelection(int key)
 {
   auto rows = selectionModel()->selectedRows();
@@ -881,6 +1017,9 @@ void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindo
       Qt::QueuedConnection);
   connect(m_core->modList(), &ModList::externalFolderDropped, this,
           &ModListView::onExternalFolderDropped);
+  // queued: the installations and copies must not run inside the drop event
+  connect(m_core->modList(), &ModList::foreignItemsDropped, this,
+          &ModListView::onForeignItemsDropped, Qt::QueuedConnection);
 
   connect(selectionModel(), &QItemSelectionModel::selectionChanged, [=] {
     m_refreshMarkersTimer.start();
@@ -1420,8 +1559,21 @@ void ModListView::onFiltersCriteria(
   ui.currentCategory->setText(label);
 }
 
+// rows of a drag started in another process (an official Mod Organizer, which sends
+// no paths) are refused: they are rows of the other list
+static bool isForeignRowsDrag(const QDropEvent* event)
+{
+  const QMimeData* mime = event->mimeData();
+  return event->source() == nullptr && !mime->hasFormat(ModListDropInfo::ItemsMime) &&
+         mime->hasFormat("application/x-qabstractitemmodeldatalist");
+}
+
 void ModListView::dragEnterEvent(QDragEnterEvent* event)
 {
+  if (isForeignRowsDrag(event)) {
+    event->ignore();
+    return;
+  }
   // this event is used by the modlist to check if we are draggin
   // to a mod (local files) or to a priority (mods, downloads, external
   // files)
@@ -1440,6 +1592,10 @@ void ModListView::dragEnterEvent(QDragEnterEvent* event)
 
 void ModListView::dragMoveEvent(QDragMoveEvent* event)
 {
+  if (isForeignRowsDrag(event)) {
+    event->ignore();
+    return;
+  }
   // this replace the openTimer from QTreeView to prevent
   // auto-collapse of items
   if (autoExpandDelay() >= 0) {
@@ -1454,6 +1610,10 @@ void ModListView::dragMoveEvent(QDragMoveEvent* event)
 
 void ModListView::dropEvent(QDropEvent* event)
 {
+  if (isForeignRowsDrag(event)) {
+    event->ignore();
+    return;
+  }
   // from Qt source
   QModelIndex index;
   if (viewport()->rect().contains(event->pos())) {
