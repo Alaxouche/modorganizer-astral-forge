@@ -359,7 +359,9 @@ TEST_F(USVFSTest, NtQueryDirectoryFileFindsVirtualFile)
   FILE_DIRECTORY_INFORMATION* info =
       reinterpret_cast<FILE_DIRECTORY_INFORMATION*>(buffer);
   ASSERT_EQ(STATUS_SUCCESS, status.Status);
-  ASSERT_EQ(0, wcscmp(info->FileName, L"np.exe"));
+  // the name is not terminated: its length is given
+  ASSERT_EQ(std::wstring(L"np.exe"),
+            std::wstring(info->FileName, info->FileNameLength / sizeof(wchar_t)));
 
   usvfs::hook_NtClose(hdl);
 }

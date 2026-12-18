@@ -277,12 +277,16 @@ namespace
              "missing,answered,"
              "nested_us\n";
     }
+    // the elapsed time is written with a dot whatever the locale of the process: "%.1f"
+    // gives a comma when the program set a French locale, which splits the column
+    const unsigned long long tenths =
+        static_cast<unsigned long long>(elapsed * 10.0 + 0.5);
     for (const auto& r : rows) {
       std::snprintf(line, sizeof(line),
-                    "%u,%.1f,%s,%llu,%.0f,%.0f,%llu,%llu,%llu,%llu,%llu,%.0f\n",
-                    g_snapshot, elapsed, r.slot->name, r.calls, micros(r.ticks),
-                    micros(r.real), r.nested, r.rerouted, r.failed, r.missing,
-                    r.answered, micros(r.nestedTicks));
+                    "%u,%llu.%llu,%s,%llu,%.0f,%.0f,%llu,%llu,%llu,%llu,%llu,%.0f\n",
+                    g_snapshot, tenths / 10, tenths % 10, r.slot->name, r.calls,
+                    micros(r.ticks), micros(r.real), r.nested, r.rerouted, r.failed,
+                    r.missing, r.answered, micros(r.nestedTicks));
       csv += line;
     }
     writeFile(g_base + L".csv", csv, true);
