@@ -193,7 +193,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdexcept>
 #include <utility>
 
+#include "downloadcleanupdialog.h"
 #include "gameplugins.h"
+#include "overwriteorigins.h"
+#include "vfsactivitydialog.h"
 
 #ifdef TEST_MODELS
 #include "modeltest.h"
@@ -288,6 +291,37 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   }
   languageChange(settings.interface().language());
   ui->statusBar->setup(ui, settings);
+  ui->statusBar->watchActivity(m_OrganizerCore);
+
+  // links left in the game folders by a program run without the VFS when Mod
+  // Organizer ended or crashed
+  m_OrganizerCore.linkDeployment().recover();
+
+  // tools of this build, before the settings
+  {
+    QAction* before = ui->actionSettings;
+    auto* sortOverwrite =
+        new QAction(tr("Sort overwrite by program..."), ui->menuTools);
+    connect(sortOverwrite, &QAction::triggered, this, [this] {
+      OverwriteSortDialog dialog(m_OrganizerCore, m_OrganizerCore.overwriteOrigins(),
+                                 this);
+      dialog.exec();
+    });
+    auto* cleanDownloads = new QAction(tr("Clean up downloads..."), ui->menuTools);
+    connect(cleanDownloads, &QAction::triggered, this, [this] {
+      DownloadCleanupDialog dialog(m_OrganizerCore, this);
+      dialog.exec();
+    });
+    auto* vfsActivity = new QAction(tr("VFS activity..."), ui->menuTools);
+    connect(vfsActivity, &QAction::triggered, this, [this] {
+      VfsActivityDialog dialog(m_OrganizerCore, this);
+      dialog.exec();
+    });
+    ui->menuTools->insertAction(before, sortOverwrite);
+    ui->menuTools->insertAction(before, cleanDownloads);
+    ui->menuTools->insertAction(before, vfsActivity);
+    ui->menuTools->insertSeparator(before);
+  }
 
   {
     auto& ni = NexusInterface::instance();

@@ -452,6 +452,16 @@ Right now the only case I know of where this needs to be overwritten is for the 
               </widget>
              </item>
              <item>
+              <widget class="QCheckBox" name="withoutVFS">
+               <property name="toolTip">
+                <string>Before the program starts, the files of the mods are hard linked into the game folders, and removed when it ends; the files it writes go to overwrite (or the mod chosen above). For heavy tools such as DynDOLOD, xLODGen or Synthesis. The mods and the game must be on the same drive.</string>
+               </property>
+               <property name="text">
+                <string>Run without the VFS (files linked into the game folder)</string>
+               </property>
+              </widget>
+             </item>
+             <item>
               <widget class="QLabel" name="label_5">
                <property name="text">
                 <string>(*) Profile specific</string>

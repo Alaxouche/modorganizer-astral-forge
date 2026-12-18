@@ -7,11 +7,13 @@
 #include "executableslist.h"
 #include "guessedvalue.h"
 #include "installationmanager.h"
+#include "linkdeployment.h"
 #include "memoizedlock.h"
 #include "moddatacontent.h"
 #include "modinfo.h"
 #include "modlist.h"
 #include "moshortcut.h"
+#include "overwriteorigins.h"
 #include "pluginlist.h"
 #include "processrunner.h"
 #include "selfupdater.h"
@@ -27,6 +29,8 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QFuture>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QSettings>
@@ -327,9 +331,16 @@ public:
 
   ProcessRunner processRunner();
 
+  // withoutVFS: the files are linked into the game folders instead (LinkDeployment)
   bool beforeRun(const QFileInfo& binary, const QDir& cwd, const QString& arguments,
                  const QString& profileName, const QString& customOverwrite,
-                 const QList<MOBase::ExecutableForcedLoadSetting>& forcedLibraries);
+                 const QList<MOBase::ExecutableForcedLoadSetting>& forcedLibraries,
+                 bool withoutVFS = false);
+
+  // the links of a program run without the VFS
+  LinkDeployment& linkDeployment();
+  // removes them, the window kept alive meanwhile
+  void removeLinks();
 
   void afterRun(const QFileInfo& binary, DWORD exitCode);
 
@@ -373,6 +384,15 @@ public:
   MOBase::DelayedFileWriter& pluginsWriter() { return m_PluginListsWriter; }
 
   void prepareVFS();
+
+  // whether the directory structure is being refreshed
+  bool isRefreshing() const { return m_DirectoryUpdate; }
+
+  // the program that wrote each file of overwrite
+  OverwriteOrigins& overwriteOrigins();
+
+  // where the VFS build that runs is: mappings linked, mappings; 0 and 0 when none runs
+  std::pair<size_t, size_t> vfsBuildProgress() const { return m_USVFS.buildProgress(); }
 
   void updateVFSParams(MOBase::log::Levels logLevel, env::CoreDumpTypes coreDumpType,
                        const QString& coreDumpsPath, std::chrono::seconds spawnDelay,
@@ -630,6 +650,24 @@ private:
 
   MOBase::DelayedFileWriter m_PluginListsWriter;
   UsvfsConnector m_USVFS;
+
+  // The VFS of the current profile is built on a pool thread a moment after each
+  // refresh, when usvfs builds it aside from the tree running programs use: a launch
+  // then finds it built. A launch also builds on a pool thread, the window kept alive
+  // while it waits, the status bar showing the build.
+  QTimer m_VFSPrebuildTimer;
+  QFuture<void> m_VFSBuild;
+
+  std::unique_ptr<LinkDeployment> m_LinkDeployment;
+
+  // overwrite is listed before each program runs and after, per program path
+  std::unique_ptr<OverwriteOrigins> m_OverwriteOrigins;
+  QHash<QString, QFuture<OverwriteOrigins::Snapshot>> m_OverwriteSnapshots;
+  QFuture<void> m_OverwriteRecord;
+  void prebuildVFS();
+  void waitForVFSBuild();
+  void updateVFSMapping(const MappingType& mapping,
+                        const std::vector<std::pair<std::wstring, size_t>>& fileCounts);
 
   // reads ahead, while the plugins load, what the first refresh reads
   std::thread m_StartupPrefetch;

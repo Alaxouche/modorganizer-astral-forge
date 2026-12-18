@@ -4,12 +4,15 @@
 #include "organizercore.h"
 #include "settings.h"
 #include "ui_mainwindow.h"
+#include "usvfsconnector.h"
+#include <QFileInfo>
+#include <QMenu>
 
 StatusBar::StatusBar(QWidget* parent)
     : QStatusBar(parent), ui(nullptr), m_normal(new QLabel),
       m_progress(new QProgressBar), m_progressSpacer1(new QWidget),
       m_progressSpacer2(new QWidget), m_notifications(nullptr), m_update(nullptr),
-      m_api(new QLabel)
+      m_api(new QLabel), m_activity(new QToolButton), m_core(nullptr)
 {}
 
 void StatusBar::setup(Ui::MainWindow* mainWindowUI, const Settings& settings)
@@ -26,6 +29,15 @@ void StatusBar::setup(Ui::MainWindow* mainWindowUI, const Settings& settings)
 
   m_progressSpacer2->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   addPermanentWidget(m_progressSpacer2, 0);
+
+  m_activity->setAutoRaise(true);
+  m_activity->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  m_activity->setVisible(false);
+  m_activity->setToolTip(QObject::tr("Click to list the programs that run in the VFS"));
+  connect(m_activity, &QToolButton::clicked, this, [this] {
+    showVFSProcesses();
+  });
+  addPermanentWidget(m_activity);
 
   addPermanentWidget(m_notifications);
   addPermanentWidget(m_update);
@@ -160,6 +172,67 @@ void StatusBar::updateNormalMessage(OrganizerCore& core)
   const auto s = QString("%1 - %2 - %3").arg(game).arg(instance).arg(profile);
 
   m_normal->setText(s);
+}
+
+void StatusBar::watchActivity(OrganizerCore& core)
+{
+  m_core = &core;
+  // a refresh and a VFS build last seconds: twice a second is enough
+  m_activityTimer.setInterval(500);
+  connect(&m_activityTimer, &QTimer::timeout, this, [this] {
+    updateActivity();
+  });
+  m_activityTimer.start();
+}
+
+void StatusBar::updateActivity()
+{
+  if (m_core == nullptr || !isVisible()) {
+    return;
+  }
+
+  QStringList parts;
+  if (m_core->isRefreshing()) {
+    parts.append(tr("Refreshing"));
+  }
+  if (const auto [done, total] = m_core->vfsBuildProgress(); total > 0) {
+    parts.append(tr("Building the VFS %1/%2").arg(done).arg(total));
+  }
+  if (const QString links = m_core->linkDeployment().progressText(); !links.isEmpty()) {
+    parts.append(links);
+  }
+  if (const size_t running = UsvfsConnector::vfsProcessCount(); running > 0) {
+    parts.append(tr("%n program(s) in the VFS", "", static_cast<int>(running)));
+  }
+
+  const QString text = parts.join(" | ");
+  if (m_activity->text() != text) {
+    m_activity->setText(text);
+  }
+  m_activity->setVisible(!text.isEmpty());
+}
+
+void StatusBar::showVFSProcesses()
+{
+  QMenu menu(this);
+  const auto pids = UsvfsConnector::vfsProcesses();
+  if (pids.empty()) {
+    menu.addAction(tr("No program runs in the VFS"))->setEnabled(false);
+  }
+  for (const DWORD pid : pids) {
+    QString name = tr("(unknown)");
+    if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+      wchar_t path[MAX_PATH * 4] = {};
+      DWORD size                 = static_cast<DWORD>(std::size(path));
+      if (QueryFullProcessImageNameW(process, 0, path, &size)) {
+        name = QFileInfo(QString::fromWCharArray(path, size)).fileName();
+      }
+      CloseHandle(process);
+    }
+    menu.addAction(tr("%1 (PID %2)").arg(name).arg(pid))->setEnabled(false);
+  }
+  menu.exec(m_activity->mapToGlobal(QPoint(0, 0)) -
+            QPoint(0, menu.sizeHint().height()));
 }
 
 void StatusBar::showEvent(QShowEvent*)

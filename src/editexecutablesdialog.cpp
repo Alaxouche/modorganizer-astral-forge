@@ -121,6 +121,9 @@ EditExecutablesDialog::EditExecutablesDialog(OrganizerCore& oc, int sel,
   connect(ui->hide, &QCheckBox::toggled, [&] {
     save();
   });
+  connect(ui->withoutVFS, &QCheckBox::toggled, [&] {
+    save();
+  });
   connect(ui->list->model(), &QAbstractItemModel::rowsMoved, [&] {
     saveOrder();
   });
@@ -390,6 +393,8 @@ void EditExecutablesDialog::clearEdits()
   ui->useApplicationIcon->setChecked(false);
   ui->hide->setEnabled(false);
   ui->hide->setChecked(false);
+  ui->withoutVFS->setEnabled(false);
+  ui->withoutVFS->setChecked(false);
 
   m_lastGoodTitle = "";
 }
@@ -405,6 +410,7 @@ void EditExecutablesDialog::setEdits(const Executable& e)
   ui->steamAppID->setText(e.steamAppID());
   ui->useApplicationIcon->setChecked(e.usesOwnIcon());
   ui->hide->setChecked(e.hide());
+  ui->withoutVFS->setChecked(e.runsWithoutVFS());
 
   m_lastGoodTitle = e.title();
 
@@ -450,6 +456,7 @@ void EditExecutablesDialog::setEdits(const Executable& e)
   ui->createFilesInMod->setEnabled(true);
   ui->forceLoadLibraries->setEnabled(true);
   ui->hide->setEnabled(true);
+  ui->withoutVFS->setEnabled(true);
 }
 
 void EditExecutablesDialog::save()
@@ -513,6 +520,12 @@ void EditExecutablesDialog::save()
     e->flags(e->flags() | Executable::Hide);
   } else {
     e->flags(e->flags() & (~Executable::Hide));
+  }
+
+  if (ui->withoutVFS->isChecked()) {
+    e->flags(e->flags() | Executable::NoVFS);
+  } else {
+    e->flags(e->flags() & (~Executable::NoVFS));
   }
 
   setDirty(true);

@@ -45,7 +45,9 @@ public:
   {
     ShowInToolbar      = 0x02,
     UseApplicationIcon = 0x04,
-    Hide               = 0x08
+    Hide               = 0x08,
+    // run without the VFS, the files linked into the game folders (LinkDeployment)
+    NoVFS = 0x10
   };
 
   Q_DECLARE_FLAGS(Flags, Flag);
@@ -75,6 +77,7 @@ public:
   void setShownOnToolbar(bool state);
   bool usesOwnIcon() const;
   bool hide() const;
+  bool runsWithoutVFS() const;
 
   void mergeFrom(const Executable& other);
 

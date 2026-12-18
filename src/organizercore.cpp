@@ -50,12 +50,14 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QMessageBox>
 #include <QNetworkInterface>
 #include <QProcess>
 #include <QTimer>
 #include <QUrl>
 #include <QWidget>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <QtDebug>
 #include <QtGlobal>  // for qUtf8Printable, etc
@@ -124,6 +126,10 @@ OrganizerCore::OrganizerCore(Settings& settings)
   connect(m_DirectoryRefresher.get(), &DirectoryRefresher::refreshed, this,
           &OrganizerCore::onDirectoryRefreshed);
 
+  m_VFSPrebuildTimer.setSingleShot(true);
+  m_VFSPrebuildTimer.setInterval(2000);
+  connect(&m_VFSPrebuildTimer, &QTimer::timeout, this, &OrganizerCore::prebuildVFS);
+
   connect(&m_ModList, SIGNAL(removeOrigin(QString)), this, SLOT(removeOrigin(QString)));
   connect(&m_ModList, &ModList::modStatesChanged, [=] {
     currentProfile()->writeModlist();
@@ -173,6 +179,43 @@ void OrganizerCore::startStartupPrefetch()
 
   m_StartupPrefetch = MOShared::startSafeThread([=, this] {
     TimeThis tt("OrganizerCore startup prefetch");
+
+    // The Python plugins load one after the other on the UI thread, and must: the
+    // interpreter has one lock and their Qt objects belong to that thread. What can be
+    // done ahead is reading their files, so that the imports find them in memory after
+    // a cold boot: the runtime of the proxy, the modules of the plugins.
+    {
+      TimeThis ttPython("OrganizerCore startup prefetch, python files");
+      const QString pluginsDir = QCoreApplication::applicationDirPath() + "/plugins";
+      std::vector<std::wstring> files;
+      QDirIterator it(pluginsDir, QDir::Files, QDirIterator::Subdirectories);
+      while (it.hasNext()) {
+        const QString path  = it.next();
+        const QString lower = path.toLower();
+        const bool runtime  = lower.contains("/plugin_python/");
+        if (runtime || lower.endsWith(".py") || lower.endsWith(".pyc") ||
+            lower.endsWith(".pyd")) {
+          files.push_back(QDir::toNativeSeparators(path).toStdWString());
+        }
+      }
+      MOShared::parallelMap(
+          files.begin(), files.end(),
+          [](const std::wstring& path) {
+            HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                   OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (h == INVALID_HANDLE_VALUE) {
+              return;
+            }
+            std::vector<char> buffer(1024 * 1024);
+            DWORD read = 0;
+            while (ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read,
+                            nullptr) &&
+                   read > 0) {
+            }
+            CloseHandle(h);
+          },
+          threads);
+    }
 
     QStringList modPaths;
     QDirIterator modIter(QDir::fromNativeSeparators(mods),
@@ -226,6 +269,13 @@ OrganizerCore::~OrganizerCore()
   if (m_StartupPrefetch.joinable()) {
     m_StartupPrefetch.join();
   }
+
+  m_VFSPrebuildTimer.stop();
+  m_VFSBuild.waitForFinished();
+  for (auto& snapshot : m_OverwriteSnapshots) {
+    snapshot.waitForFinished();
+  }
+  m_OverwriteRecord.waitForFinished();
 
   m_RefresherThread.exit();
   m_RefresherThread.wait();
@@ -546,7 +596,95 @@ void OrganizerCore::prepareVFS()
   const auto fileCounts = m_DirectoryStructure != nullptr
                               ? m_DirectoryStructure->originFileCounts()
                               : std::vector<std::pair<std::wstring, size_t>>();
-  m_USVFS.updateMapping(fileMapping(m_CurrentProfile->name(), QString()), &fileCounts);
+  updateVFSMapping(fileMapping(m_CurrentProfile->name(), QString()), fileCounts);
+}
+
+OverwriteOrigins& OrganizerCore::overwriteOrigins()
+{
+  if (!m_OverwriteOrigins) {
+    m_OverwriteOrigins = std::make_unique<OverwriteOrigins>(
+        m_Settings.paths().overwrite(),
+        m_Settings.paths().base() + "/overwrite-origins.json");
+  }
+  return *m_OverwriteOrigins;
+}
+
+void OrganizerCore::prebuildVFS()
+{
+  static const bool disabled = qEnvironmentVariableIsSet("MO2_NO_VFS_PREBUILD");
+  if (disabled || !UsvfsConnector::buildsAside() || m_CurrentProfile == nullptr ||
+      m_DirectoryStructure == nullptr) {
+    return;
+  }
+  if (m_DirectoryUpdate) {
+    // the end of the refresh schedules it again
+    return;
+  }
+  if (m_VFSBuild.isRunning()) {
+    m_VFSPrebuildTimer.start();
+    return;
+  }
+
+  MappingType mapping;
+  try {
+    mapping = fileMapping(m_CurrentProfile->name(), QString());
+  } catch (const std::exception& e) {
+    log::debug("the VFS is not built ahead: {}", e.what());
+    return;
+  }
+  auto fileCounts = m_DirectoryStructure->originFileCounts();
+  m_USVFS.readSettings();
+
+  m_VFSBuild = QtConcurrent::run(
+      [this, mapping = std::move(mapping), fileCounts = std::move(fileCounts)] {
+        try {
+          m_USVFS.buildAhead(mapping, fileCounts);
+        } catch (const std::exception& e) {
+          log::warn("building the VFS ahead failed: {}", e.what());
+        }
+      });
+}
+
+void OrganizerCore::waitForVFSBuild()
+{
+  if (m_VFSBuild.isFinished()) {
+    return;
+  }
+  QEventLoop loop;
+  QFutureWatcher<void> watcher;
+  connect(&watcher, &QFutureWatcher<void>::finished, &loop, &QEventLoop::quit);
+  watcher.setFuture(m_VFSBuild);
+  if (!m_VFSBuild.isFinished()) {
+    loop.exec();
+  }
+}
+
+void OrganizerCore::updateVFSMapping(
+    const MappingType& mapping,
+    const std::vector<std::pair<std::wstring, size_t>>& fileCounts)
+{
+  // a build ahead may still run: this one reuses what it built
+  waitForVFSBuild();
+
+  if (!UsvfsConnector::buildsAside()) {
+    // as before: on this thread, in a window that can cancel it
+    m_USVFS.updateMapping(mapping, &fileCounts);
+    return;
+  }
+
+  m_USVFS.readSettings();
+  std::exception_ptr error;
+  m_VFSBuild = QtConcurrent::run([this, &mapping, &fileCounts, &error] {
+    try {
+      m_USVFS.updateMapping(mapping, &fileCounts);
+    } catch (...) {
+      error = std::current_exception();
+    }
+  });
+  waitForVFSBuild();
+  if (error) {
+    std::rethrow_exception(error);
+  }
 }
 
 void OrganizerCore::updateVFSParams(log::Levels logLevel,
@@ -1788,6 +1926,9 @@ void OrganizerCore::onDirectoryRefreshed()
 
   emit directoryStructureReady();
 
+  // the next launch finds the VFS built
+  m_VFSPrebuildTimer.start();
+
   // diagnostics only: how much of the private memory is live heap blocks and how
   // much is freed blocks the heaps keep, a few seconds after each refresh
   static const bool heapReport = qEnvironmentVariableIsSet("MO2_HEAP_REPORT");
@@ -2444,10 +2585,53 @@ ProcessRunner OrganizerCore::processRunner()
   return ProcessRunner(*this, m_UserInterface);
 }
 
+LinkDeployment& OrganizerCore::linkDeployment()
+{
+  if (!m_LinkDeployment) {
+    m_LinkDeployment = std::make_unique<LinkDeployment>(m_Settings.paths().base());
+    // removed after a program that was not waited for ended: what it wrote is in
+    // overwrite now
+    connect(m_LinkDeployment.get(), &LinkDeployment::undeployed, this, [this] {
+      // after the refresh that runs, if one does: it may have seen the links
+      onNextRefresh(
+          [this] {
+            if (m_CurrentProfile != nullptr) {
+              refreshDirectoryStructure();
+            }
+          },
+          RefreshCallbackGroup::INTERNAL, RefreshCallbackMode::RUN_NOW_IF_POSSIBLE);
+    });
+  }
+  return *m_LinkDeployment;
+}
+
+void OrganizerCore::removeLinks()
+{
+  if (!linkDeployment().active()) {
+    return;
+  }
+  QEventLoop loop;
+  QFutureWatcher<bool> watcher;
+  connect(&watcher, &QFutureWatcher<bool>::finished, &loop, &QEventLoop::quit);
+  LinkDeployment* links = m_LinkDeployment.get();
+  watcher.setFuture(QtConcurrent::run([links] {
+    return links->undeploy();
+  }));
+  if (!watcher.isFinished()) {
+    loop.exec();
+  }
+  if (!watcher.result() && m_UserInterface != nullptr) {
+    QMessageBox::warning(m_UserInterface->mainWindow(), tr("Run without the VFS"),
+                         tr("Some links could not be removed from the game folders; "
+                            "Mod Organizer tries again at its next start. See the "
+                            "log."));
+  }
+}
+
 bool OrganizerCore::beforeRun(
     const QFileInfo& binary, const QDir& cwd, const QString& arguments,
     const QString& profileName, const QString& customOverwrite,
-    const QList<MOBase::ExecutableForcedLoadSetting>& forcedLibraries)
+    const QList<MOBase::ExecutableForcedLoadSetting>& forcedLibraries, bool withoutVFS)
 {
   saveCurrentProfile();
 
@@ -2469,13 +2653,57 @@ bool OrganizerCore::beforeRun(
     return false;
   }
 
+  // nothing is built ahead between this build and the start of the program, which
+  // publishes it; the end of the next refresh builds ahead again
+  m_VFSPrebuildTimer.stop();
+
+  // overwrite as it is before the program runs, listed while the VFS is built; its
+  // custom overwrite, if any, is not followed
+  const QString program = binary.absoluteFilePath();
+  if (customOverwrite.isEmpty()) {
+    OverwriteOrigins* origins = &overwriteOrigins();
+    m_OverwriteSnapshots.insert(program, QtConcurrent::run([origins] {
+                                  return origins->snapshot();
+                                }));
+  } else {
+    m_OverwriteSnapshots.remove(program);
+  }
+
   try {
     // the files of each mod, to size the VFS tree before linking it
     const auto fileCounts = m_DirectoryStructure != nullptr
                                 ? m_DirectoryStructure->originFileCounts()
                                 : std::vector<std::pair<std::wstring, size_t>>();
-    m_USVFS.updateMapping(fileMapping(profileName, customOverwrite), &fileCounts);
-    m_USVFS.updateForcedLibraries(forcedLibraries);
+    if (withoutVFS) {
+      // the files linked into the game folders, on a pool thread
+      MappingType mapping   = fileMapping(profileName, customOverwrite);
+      LinkDeployment* links = &linkDeployment();
+      std::exception_ptr error;
+      QEventLoop loop;
+      QFutureWatcher<void> watcher;
+      connect(&watcher, &QFutureWatcher<void>::finished, &loop, &QEventLoop::quit);
+      watcher.setFuture(QtConcurrent::run([links, &mapping, &error] {
+        try {
+          links->deploy(mapping);
+        } catch (...) {
+          error = std::current_exception();
+        }
+      }));
+      if (!watcher.isFinished()) {
+        loop.exec();
+      }
+      if (error) {
+        std::rethrow_exception(error);
+      }
+    } else {
+      updateVFSMapping(fileMapping(profileName, customOverwrite), fileCounts);
+      m_USVFS.updateForcedLibraries(forcedLibraries);
+    }
+    // the listing is complete before the program can write
+    if (auto it = m_OverwriteSnapshots.find(program);
+        it != m_OverwriteSnapshots.end()) {
+      it->waitForFinished();
+    }
   } catch (const UsvfsConnectorException& e) {
     log::debug("{}", e.what());
     return false;
@@ -2493,6 +2721,13 @@ bool OrganizerCore::beforeRun(
 
 void OrganizerCore::afterRun(const QFileInfo& binary, DWORD exitCode)
 {
+  // the links of a program run without the VFS go first: what it wrote then is in
+  // overwrite; when it still runs (the lock was released), they go when it ends
+  if (m_LinkDeployment && m_LinkDeployment->active() &&
+      m_LinkDeployment->programEnded()) {
+    removeLinks();
+  }
+
   // need to remove our stored load order because it may be outdated if a
   // foreign tool changed the file time. After removing that file,
   // refreshESPList will use the file time as the order
@@ -2500,6 +2735,19 @@ void OrganizerCore::afterRun(const QFileInfo& binary, DWORD exitCode)
       IPluginGame::LoadOrderMechanism::FileTime) {
     log::debug("removing loadorder.txt");
     QFile::remove(m_CurrentProfile->getLoadOrderFileName());
+  }
+
+  // what the program wrote to overwrite
+  if (auto it = m_OverwriteSnapshots.find(binary.absoluteFilePath());
+      it != m_OverwriteSnapshots.end()) {
+    QFuture<OverwriteOrigins::Snapshot> before = *it;
+    m_OverwriteSnapshots.erase(it);
+    m_OverwriteRecord.waitForFinished();
+    OverwriteOrigins* origins = &overwriteOrigins();
+    m_OverwriteRecord         = QtConcurrent::run(
+        [origins, before, name = binary.completeBaseName()]() mutable {
+          origins->record(before.result(), name);
+        });
   }
 
   refreshDirectoryStructure();
