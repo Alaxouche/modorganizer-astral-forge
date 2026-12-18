@@ -887,12 +887,15 @@ void noteWritableHandle(HANDLE handle)
   USVFS_COUNT("changes.opened");
   usvfs::stats::noteReason("opened-writable");
   ++g_Changes;
+  // it may have created a file or a directory
+  ush::bumpDiskChanges();
 }
 
 void noteChange()
 {
   USVFS_COUNT("changes.noted");
   ++g_Changes;
+  ush::bumpDiskChanges();
 }
 
 uint64_t changeCount()

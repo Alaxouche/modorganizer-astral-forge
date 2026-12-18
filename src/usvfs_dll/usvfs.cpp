@@ -651,6 +651,13 @@ void WINAPI usvfsClearVirtualMappings()
   context->inverseTable().clear();
 }
 
+void WINAPI usvfsPublishMappings()
+{
+  if (context != nullptr) {
+    context->publishTrees();
+  }
+}
+
 /// ensure the specified path exists. If a physical path of the same name
 /// exists, it is inserted into the virtual directory as an empty reference. If
 /// the path doesn't exist virtually and can't be cloned from a physical

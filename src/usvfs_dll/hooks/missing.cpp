@@ -51,6 +51,110 @@ namespace
   std::shared_mutex g_Mutex;
   std::unordered_map<std::wstring, Checked> g_Checked;
 
+  // The answers shared by the processes of the instance: a table of fixed size in a
+  // named block, the same for the 32-bit and the 64-bit DLL. A slot is written under
+  // its sequence number (odd while it is written) and read only when the number was
+  // even and the same before and after the read. An answer holds while no process of
+  // the instance has created, removed or renamed a file or a directory (disk changes),
+  // the tree has not changed and the time to keep it has not passed.
+  struct SharedSlot
+  {
+    volatile LONG sequence;
+    ULONG flags;  // 1 missing, 2 sourceIsDirectory, 4 sourceChecked
+    ULONGLONG key;
+    LONG64 diskChanges;
+    LONG64 generation;
+    ULONGLONG time;
+    ULONGLONG reserved;
+  };
+  static_assert(sizeof(SharedSlot) == 48);
+
+  constexpr size_t SharedSlots = 16384;
+  constexpr size_t SharedProbe = 4;
+  SharedSlot* g_Shared         = nullptr;
+
+  ULONGLONG keyOf(const std::wstring& upperPath)
+  {
+    // FNV-1a, 64 bits
+    ULONGLONG hash = 14695981039346656037ULL;
+    for (const wchar_t c : upperPath) {
+      hash ^= static_cast<ULONGLONG>(c);
+      hash *= 1099511628211ULL;
+    }
+    return hash != 0 ? hash : 1;
+  }
+
+  std::optional<Checked> sharedFind(ULONGLONG key, LONG64 diskChanges,
+                                    LONG64 generation, ULONGLONG now, ULONGLONG ttl)
+  {
+    if (g_Shared == nullptr) {
+      return std::nullopt;
+    }
+    for (size_t i = 0; i < SharedProbe; ++i) {
+      const SharedSlot& slot = g_Shared[(key + i) & (SharedSlots - 1)];
+      const LONG before      = slot.sequence;
+      if (before & 1) {
+        continue;
+      }
+      MemoryBarrier();
+      SharedSlot copy;
+      copy.key         = slot.key;
+      copy.flags       = slot.flags;
+      copy.diskChanges = slot.diskChanges;
+      copy.generation  = slot.generation;
+      copy.time        = slot.time;
+      MemoryBarrier();
+      if (slot.sequence != before || copy.key != key) {
+        continue;
+      }
+      if (copy.diskChanges != diskChanges || copy.generation != generation ||
+          now - copy.time > ttl) {
+        return std::nullopt;
+      }
+      Checked found{};
+      found.missing           = (copy.flags & 1) != 0;
+      found.sourceIsDirectory = (copy.flags & 2) != 0;
+      found.sourceChecked     = (copy.flags & 4) != 0;
+      return found;
+    }
+    return std::nullopt;
+  }
+
+  void sharedStore(ULONGLONG key, const Checked& checked, LONG64 diskChanges,
+                   LONG64 generation, ULONGLONG now)
+  {
+    if (g_Shared == nullptr) {
+      return;
+    }
+    // the slot of the key, else the oldest of the probed ones
+    SharedSlot* target = nullptr;
+    for (size_t i = 0; i < SharedProbe; ++i) {
+      SharedSlot& slot = g_Shared[(key + i) & (SharedSlots - 1)];
+      if (slot.key == key) {
+        target = &slot;
+        break;
+      }
+      if (target == nullptr || slot.time < target->time) {
+        target = &slot;
+      }
+    }
+    const LONG before = target->sequence;
+    if ((before & 1) ||
+        InterlockedCompareExchange(&target->sequence, before + 1, before) != before) {
+      // another process writes it: this answer is left out
+      return;
+    }
+    target->key         = key;
+    target->flags       = (checked.missing ? 1u : 0u) |
+                          (checked.sourceIsDirectory ? 2u : 0u) |
+                          (checked.sourceChecked ? 4u : 0u);
+    target->diskChanges = diskChanges;
+    target->generation  = generation;
+    target->time        = now;
+    MemoryBarrier();
+    InterlockedIncrement(&target->sequence);
+  }
+
   // the attributes of a path on the disk itself, no hook rerouting it
   NTSTATUS diskAttributes(const std::wstring& path, ULONG& attributes)
   {
@@ -140,10 +244,28 @@ namespace
         return iter->second;
       }
     }
+    // what another process of the instance found
+    const ULONGLONG sharedKey = keyOf(key);
+    const LONG64 diskChanges  = ush::diskChanges();
+    if (auto shared = sharedFind(sharedKey, diskChanges, generation, now, ttl);
+        shared && (source == nullptr || !shared->missing || shared->sourceChecked)) {
+      USVFS_COUNT("missing.shared");
+      shared->changes    = changes;
+      shared->generation = generation;
+      shared->time       = now;
+      std::unique_lock lock(g_Mutex);
+      if (g_Checked.size() >= 16384) {
+        g_Checked.clear();
+      }
+      g_Checked[key] = *shared;
+      return *shared;
+    }
+
     Checked fresh    = check(path, source);
     fresh.changes    = changes;
     fresh.generation = generation;
     fresh.time       = now;
+    sharedStore(sharedKey, fresh, diskChanges, generation, now);
     {
       std::unique_lock lock(g_Mutex);
       if (g_Checked.size() >= 16384) {
@@ -273,6 +395,31 @@ bool directoryAbsent(std::wstring_view plainPath)
       return false;
     }
   }
+}
+
+void attachShared(const char* instanceName)
+{
+  if (g_Shared != nullptr || instanceName == nullptr) {
+    return;
+  }
+  std::wstring name = L"usvfs_missing_";
+  for (const char* c = instanceName; *c != '\0'; ++c) {
+    name += (*c == '\\') ? L'_' : static_cast<wchar_t>(static_cast<unsigned char>(*c));
+  }
+  constexpr DWORD size = static_cast<DWORD>(SharedSlots * sizeof(SharedSlot));
+  // kept open for the life of the process; a new block is zeroed, which is an empty
+  // table (key 0 is never used)
+  HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+                                      size, name.c_str());
+  if (mapping == nullptr) {
+    return;
+  }
+  void* view = MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, size);
+  if (view == nullptr) {
+    CloseHandle(mapping);
+    return;
+  }
+  g_Shared = static_cast<SharedSlot*>(view);
 }
 
 Known lookupNt(const HookContext::ConstPtr& context, std::wstring_view ntPath)

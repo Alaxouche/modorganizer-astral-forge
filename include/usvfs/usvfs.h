@@ -68,6 +68,16 @@ extern "C"
   DLLEXPORT void WINAPI usvfsClearVirtualMappings();
 
   /**
+   * Makes the mappings linked since the last clear the ones that processes started from
+   * now on see. A clear while the tree may be in use starts a new tree in a new block
+   * and leaves the old one to the processes that run; that new tree is published by
+   * usvfsCreateProcessHooked, or by this call. Nothing happens when there is no new
+   * tree. A caller can look this export up to know that clearing and linking leave the
+   * running processes alone, and so can be done at any time.
+   */
+  DLLEXPORT void WINAPI usvfsPublishMappings();
+
+  /**
    * link a file virtually
    * @note: the directory the destination file resides in has to exist - at least
    * virtually.

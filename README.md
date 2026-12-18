@@ -88,6 +88,10 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
      keep the previous tree, whole. A block left by its last process is no longer
      destroyed node by node (4.4 s for 450,000 entries, in whichever process left it
      last): its memory goes with it.
+     `usvfsPublishMappings` publishes the new tree without starting a program; a caller
+     can also look this export up to know that clearing and linking leave the running
+     processes alone, and so can build the VFS ahead of a launch (MO2 Astral Forge
+     does after each refresh).
 
    The last five come from bug reports by Illustar0 (author of Faster USVFS); the code
    here is our own.
@@ -126,6 +130,13 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
    once in the same way. Names that end in a space or a dot, or hold
    wildcards or a stream, and paths given relative to a directory handle, go to the
    disk as before.
+   The folders found missing are shared by the processes of the instance, in a table
+   of named shared memory (`usvfs_missing_<instance>`, 16,384 entries, the same for the
+   32-bit and the 64-bit DLL): a program started from another (LODGen from DynDOLOD,
+   the game from its loader) finds there what the others already checked instead of
+   asking the disk again. An entry holds while no process of the instance has created,
+   removed or renamed a file or a folder through the hooks (a counter they share), the
+   tree has not changed and `USVFS_MISSING_TTL_MS` has not passed.
 9. **One name looked up, not every name compared.** The tree matched a search pattern
    against every entry of the directory, even a pattern without wildcards: a search for
    one texture in a folder of 20,000 compared 20,000 names (4 to 7 ms). A plain ASCII

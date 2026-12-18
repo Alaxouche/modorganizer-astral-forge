@@ -25,13 +25,15 @@ void attachTreeGeneration(const char* instanceName)
     return;
   }
 
-  void* view = MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(LONG64));
+  // the tree generation, then the disk change counter
+  void* view = MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, 2 * sizeof(LONG64));
   if (view == nullptr) {
     CloseHandle(mapping);
     return;
   }
 
   g_TreeGeneration = static_cast<volatile LONG64*>(view);
+  g_DiskChanges    = static_cast<volatile LONG64*>(view) + 1;
 }
 
 }  // namespace usvfs::shared

@@ -21,6 +21,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include "hookcontext.h"
 #include "exceptionex.h"
 #include "hookcallcontext.h"
+#include "hooks/missing.h"
 #include "loghelpers.h"
 #include "usvfs.h"
 #include <shared_memory.h>
@@ -81,6 +82,8 @@ HookContext::HookContext(const usvfsParameters& params, HMODULE module)
 
   // the listing caches of the hooks check it to know the tree has not changed
   usvfs::shared::attachTreeGeneration(params.instanceName);
+  // the directories the processes of the instance found missing on the disk
+  usvfs::missing::attachShared(params.instanceName);
 
   if (m_Tree.get() == nullptr) {
     USVFS_THROW_EXCEPTION(usage_error()

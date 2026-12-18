@@ -47,4 +47,9 @@ Known lookupNt(const HookContext::ConstPtr& context, std::wstring_view ntPath);
 // False when not known or the answers are off.
 bool directoryAbsent(std::wstring_view plainPath);
 
+// Maps the table of directories found missing that the processes of the instance share
+// (called once by the hook context). A process that starts finds there what the others
+// already checked, instead of asking the disk again for each directory.
+void attachShared(const char* instanceName);
+
 }  // namespace usvfs::missing
