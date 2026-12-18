@@ -77,6 +77,17 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
      the folder the tree reroutes the parent to. The first search already lists the
      virtual folder through the hooks; the second went to the mod's folder on the disk
      and found what the VFS leaves out (`dir`, `if exist` on a `.mohidden` file).
+   - `usvfsClearVirtualMappings` emptied the tree in place, freeing its nodes while the
+     processes already running read it (a tool started from another, as LODGen from
+     DynDOLOD, when MO2 rebuilt the VFS to start one more program). They copied freed
+     nodes and freed them again, which broke the allocator of the tree's shared memory:
+     the next clear looped forever and the processes started since saw an empty tree
+     (LODGen: "file not found" for every LOD mesh, exit code 194). The links made after
+     a clear now go to a new block of shared memory, which the other processes take up
+     only once it is complete, when the next program is started hooked; until then they
+     keep the previous tree, whole. A block left by its last process is no longer
+     destroyed node by node (4.4 s for 450,000 entries, in whichever process left it
+     last): its memory goes with it.
 
    The last five come from bug reports by Illustar0 (author of Faster USVFS); the code
    here is our own.

@@ -160,7 +160,16 @@ void HookContext::setDebugParameters(LogLevel level, CrashDumpsType dumpType,
 
 void HookContext::updateParameters() const
 {
-  m_Parameters->setSHMNames(m_Tree.shmName(), m_InverseTree.shmName());
+  // the blocks the other processes are to use: not those of new links that are not
+  // published yet
+  m_Parameters->setSHMNames(m_Tree.publishedName(), m_InverseTree.publishedName());
+}
+
+void HookContext::publishTrees()
+{
+  m_Tree.publish();
+  m_InverseTree.publish();
+  updateParameters();
 }
 
 usvfsParameters HookContext::callParameters() const

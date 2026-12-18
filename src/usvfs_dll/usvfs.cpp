@@ -646,8 +646,9 @@ BOOL WINAPI usvfsGetVFSProcessList2(size_t* count, DWORD** buffer)
 
 void WINAPI usvfsClearVirtualMappings()
 {
-  context->redirectionTable()->clear();
-  context->inverseTable()->clear();
+  // the containers' clear, not the root node's: see TreeContainer::clear
+  context->redirectionTable().clear();
+  context->inverseTable().clear();
 }
 
 /// ensure the specified path exists. If a physical path of the same name
@@ -1094,6 +1095,11 @@ BOOL WINAPI usvfsCreateProcessHooked(LPCWSTR lpApplicationName, LPWSTR lpCommand
   DWORD flags = dwCreationFlags | CREATE_SUSPENDED;
 
   BOOL blacklisted = context->executableBlacklisted(lpApplicationName, lpCommandLine);
+
+  // the links made since the mappings were cleared are complete once a program is
+  // started: the processes already running move to them now (and the new one starts
+  // on them)
+  context->publishTrees();
 
   BOOL res = CreateProcessW(lpApplicationName, lpCommandLine, lpProcessAttributes,
                             lpThreadAttributes, bInheritHandles, flags, lpEnvironment,

@@ -150,6 +150,10 @@ public:
 
   void updateParameters() const;
 
+  // makes the trees linked since usvfsClearVirtualMappings the ones of every process
+  // (see TreeContainer::clear); called before a process is started hooked
+  void publishTrees();
+
   void registerDelayed(std::future<int> delayed);
 
   std::vector<std::future<int>>& delayed();

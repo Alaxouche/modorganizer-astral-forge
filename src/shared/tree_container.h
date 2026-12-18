@@ -101,6 +101,9 @@ public:
     if (unassign(m_SHM, m_TreeMeta)) {
       bi::shared_memory_object::remove(m_SHMName.c_str());
     }
+    if (m_PendingMeta != nullptr && unassign(m_PendingSHM, m_PendingMeta)) {
+      bi::shared_memory_object::remove(m_PendingName.c_str());
+    }
   }
 
   /**
@@ -148,10 +151,56 @@ public:
    */
   std::string shmName() const { return m_SHMName; }
 
+  /**
+   * @return name of the block the other processes are to use: the block this one
+   * replaces while the new one is not published yet (see clear())
+   */
+  std::string publishedName() const
+  {
+    return m_PendingMeta != nullptr ? m_PendingName : m_SHMName;
+  }
+
+  /**
+   * @brief empties the tree for a new set of links. The tree is not emptied in place:
+   * other processes read it at the same time, and freeing its nodes under them made
+   * them copy freed nodes, which freed them a second time and broke the block's
+   * allocator (an endless loop in the next clear, and an empty tree for the processes
+   * started since). The links go to a new, empty block instead, which the other
+   * processes do not see until publish(); until then they keep the whole previous
+   * tree. A block not published yet is only used here and is emptied in place.
+   **/
   void clear()
   {
-    m_TreeMeta->tree->clear();
+    if (m_PendingMeta != nullptr || !replaceWithEmptyBlock()) {
+      m_TreeMeta->tree->clear();
+    }
     bumpTreeGeneration();
+  }
+
+  /**
+   * @brief makes the block filled since clear() the one of every process: the block it
+   * replaces is marked outdated, so the processes using it move to the newest block the
+   * next time they read the tree, and it goes once the last of them has left it
+   **/
+  void publish()
+  {
+    if (m_PendingMeta == nullptr) {
+      return;
+    }
+    if (m_TreeMeta->outdated) {
+      reassign();
+    }
+    m_PendingMeta->outdated = true;
+    bumpTreeGeneration();
+    if (unassign(m_PendingSHM, m_PendingMeta)) {
+      spdlog::get("usvfs")->info("destroying {0}", m_PendingName);
+      bi::shared_memory_object::remove(m_PendingName.c_str());
+    }
+    spdlog::get("usvfs")->info("{0} published, replacing {1}", m_SHMName,
+                               m_PendingName);
+    m_PendingSHM.reset();
+    m_PendingMeta = nullptr;
+    m_PendingName.clear();
   }
 
   /**
@@ -308,6 +357,53 @@ private:
   std::string m_SHMName;
   std::shared_ptr<SharedMemoryT> m_SHM;
   TreeMeta* m_TreeMeta;
+
+  // the block the other processes use while clear() has replaced it here and
+  // publish() was not called yet; held, so it stays as it was
+  std::shared_ptr<SharedMemoryT> m_PendingSHM;
+  TreeMeta* m_PendingMeta = nullptr;
+  std::string m_PendingName;
+
+  // makes a new, empty block of the current size current here, keeping the current one
+  // as the published block; false if no block could be made
+  bool replaceWithEmptyBlock()
+  {
+    if (m_TreeMeta->outdated) {
+      reassign();
+    }
+
+    // a name another process has taken meanwhile is skipped, as findNewerBlock skips
+    // the names of blocks already gone
+    std::string name   = m_SHMName;
+    SharedMemoryT* shm = nullptr;
+    for (int i = 0; i < 100 && shm == nullptr; ++i) {
+      name = followupName(name);
+      shm  = createSHM(name, m_SHM->get_size());
+    }
+    if (shm == nullptr) {
+      spdlog::get("usvfs")->error("no new block for {0}, emptying it in place",
+                                  m_SHMName);
+      return false;
+    }
+
+    m_PendingSHM  = m_SHM;
+    m_PendingMeta = m_TreeMeta;
+    m_PendingName = m_SHMName;
+
+    m_SHM.reset(shm);
+    TreeMeta* meta =
+        m_SHM->construct<TreeMeta>("Meta")(createEmpty(), m_SHM->get_segment_manager());
+    if (meta == nullptr) {
+      USVFS_THROW_EXCEPTION(bi::bad_alloc());
+    }
+    increaseRefCount(meta);
+    m_TreeMeta = meta;
+    m_SHMName  = name;
+
+    spdlog::get("usvfs")->info("{0} created for new links, {1} stays published",
+                               m_SHMName, m_PendingName);
+    return true;
+  }
 
   typename TreeT::DataT createEmpty()
   {
@@ -532,12 +628,11 @@ private:
       return true;
     }
 
-    if (decreaseRefCount(tree) == 0) {
-      shm->get_segment_manager()->destroy_ptr(tree);
-      return true;
-    } else {
-      return false;
-    }
+    // The tree of a block that is left by its last process is not destroyed node by
+    // node: the block itself goes, and with it all it holds (nothing in it refers to
+    // another block or holds a system object). Destroying it took seconds for a large
+    // setup, spent by whichever process left the block last, inside one of its calls.
+    return decreaseRefCount(tree) == 0;
   }
 
   // re-entrancy: every time a process switches to a new shared memory block, it
