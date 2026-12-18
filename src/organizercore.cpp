@@ -2611,16 +2611,23 @@ void OrganizerCore::removeLinks()
     return;
   }
   QEventLoop loop;
-  QFutureWatcher<bool> watcher;
-  connect(&watcher, &QFutureWatcher<bool>::finished, &loop, &QEventLoop::quit);
+  QFutureWatcher<LinkDeployment::Finished> watcher;
+  connect(&watcher, &QFutureWatcher<LinkDeployment::Finished>::finished, &loop,
+          &QEventLoop::quit);
   LinkDeployment* links = m_LinkDeployment.get();
   watcher.setFuture(QtConcurrent::run([links] {
-    return links->undeploy();
+    return links->finish();
   }));
   if (!watcher.isFinished()) {
     loop.exec();
   }
-  if (!watcher.result() && m_UserInterface != nullptr) {
+  const LinkDeployment::Finished finished = watcher.result();
+  if (finished.child != nullptr) {
+    // removed when the program it started ends
+    links->followChild(finished);
+    return;
+  }
+  if (!finished.removed && m_UserInterface != nullptr) {
     QMessageBox::warning(m_UserInterface->mainWindow(), tr("Run without the VFS"),
                          tr("Some links could not be removed from the game folders; "
                             "Mod Organizer tries again at its next start. See the "

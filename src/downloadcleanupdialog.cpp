@@ -21,6 +21,9 @@
 #include <algorithm>
 #include <map>
 
+#include <Windows.h>
+#include <shellapi.h>
+
 using namespace MOBase;
 
 namespace
@@ -344,10 +347,25 @@ void DownloadCleanupDialog::removeChecked()
     return;
   }
 
-  if (!shellDelete(paths, true, this)) {
-    const auto e = GetLastError();
-    log::error("moving downloads to the Recycle Bin failed: {}",
-               formatSystemMessage(e));
+  // Not shellDelete: without a question, Windows deletes for good a file the Recycle
+  // Bin cannot take (larger than it, or a drive without one). FOF_WANTNUKEWARNING asks
+  // first for those.
+  std::wstring from;
+  for (const QString& path : paths) {
+    from += path.toStdWString();
+    from += L'\0';
+  }
+  from += L'\0';
+  SHFILEOPSTRUCTW op{};
+  op.hwnd          = reinterpret_cast<HWND>(winId());
+  op.wFunc         = FO_DELETE;
+  op.pFrom         = from.c_str();
+  op.fFlags        = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;
+  const int result = SHFileOperationW(&op);
+  if (result != 0) {
+    log::error("moving downloads to the Recycle Bin failed: error {}", result);
+  } else if (op.fAnyOperationsAborted) {
+    log::info("moving downloads to the Recycle Bin was cancelled");
   } else {
     log::info("{} download file(s) moved to the Recycle Bin", paths.size());
   }
