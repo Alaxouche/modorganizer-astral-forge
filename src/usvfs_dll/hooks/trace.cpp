@@ -141,6 +141,13 @@ void noteOpen(const wchar_t* ntPath, size_t length, ACCESS_MASK access,
 
   const LONG epoch    = g_Header->epoch;
   const ULONGLONG key = keyOf(ntPath, length);
+  // most opens are of files already noted: a shared lock answers them
+  AcquireSRWLockShared(&g_SeenLock);
+  const bool known = g_SeenEpoch == epoch && g_Seen->find(key) != g_Seen->end();
+  ReleaseSRWLockShared(&g_SeenLock);
+  if (known) {
+    return;
+  }
   AcquireSRWLockExclusive(&g_SeenLock);
   if (g_SeenEpoch != epoch) {
     g_Seen->clear();
