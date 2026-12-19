@@ -44,8 +44,12 @@ along with Mod
 #ifndef Q_MOC_RUN
 #include <boost/signals2.hpp>
 #endif
+#include <QFuture>
+#include <QHash>
 #include <QVector>
+#include <atomic>
 #include <deque>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -105,7 +109,9 @@ public:
     COL_NOTES,
     COL_AUTHOR,
     COL_BUGS,
-    COL_LASTCOLUMN = COL_BUGS,
+    COL_SIZE,
+    COL_FILES,
+    COL_LASTCOLUMN = COL_FILES,
   };
 
   using SignalModInstalled    = boost::signals2::signal<void(MOBase::IModInterface*)>;
@@ -124,6 +130,20 @@ public:
   ModList(PluginContainer* pluginContainer, OrganizerCore* parent);
 
   ~ModList();
+
+  // the files of the folder of a mod and their total size
+  struct DiskStat
+  {
+    uint64_t bytes = 0;
+    uint64_t files = 0;
+  };
+
+  // for the Size and Files columns: of a mod by its name, when known
+  std::optional<DiskStat> diskStat(const QString& name) const;
+
+  // after a refresh: the mods of the directory structure as it counted them, the
+  // others read on a pool thread
+  void updateDiskStats();
 
   /**
    * @brief set the profile used for status information
@@ -436,6 +456,10 @@ private:
   // notes the priorities of these mods before a move made in the list, for undoMove()
   void rememberPriorities(const std::vector<int>& indices);
 
+  // reads the folders of mods the directory structure does not have (disabled ones)
+  void walkDiskStats(std::vector<std::pair<QString, QString>> mods);
+  void diskStatsChanged();
+
 private:
   struct TModInfo
   {
@@ -483,6 +507,14 @@ private:
   // for each move made in the list, the latest last: the moved mods and their
   // priorities before it; cleared when the profile changes
   std::deque<std::vector<std::pair<QString, int>>> m_UndoMoves;
+
+  // shown in the Size and Files columns, by mod name
+  QHash<QString, DiskStat> m_DiskStats;
+  // read from the disk for the mods not in the directory structure, by lower-case path
+  QHash<QString, DiskStat> m_WalkedStats;
+  QFuture<void> m_DiskWalk;
+  std::atomic<bool> m_DiskWalkStop{false};
+  bool m_DiskWalkAgain = false;
 };
 
 #endif  // MODLIST_H

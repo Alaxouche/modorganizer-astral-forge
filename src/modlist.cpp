@@ -19,6 +19,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "modlist.h"
 #include "deletechoice.h"
+#include "envfs.h"
 
 #include "messagedialog.h"
 #include "modinforegular.h"
@@ -54,6 +55,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStandardItemModel>
 #include <QStringList>
 #include <QWidgetAction>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <sstream>
@@ -71,6 +73,8 @@ ModList::ModList(PluginContainer* pluginContainer, OrganizerCore* organizer)
 
 ModList::~ModList()
 {
+  m_DiskWalkStop = true;
+  m_DiskWalk.waitForFinished();
   m_ModInstalled.disconnect_all_slots();
   m_ModRemoved.disconnect_all_slots();
   m_ModStateChanged.disconnect_all_slots();
@@ -267,6 +271,13 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       return displayedAuthor(*modInfo);
     } else if (column == COL_BUGS) {
       return displayedBugs(*modInfo);
+    } else if (column == COL_SIZE || column == COL_FILES) {
+      const auto stat = diskStat(modInfo->name());
+      if (!stat) {
+        return QVariant();
+      }
+      return column == COL_SIZE ? localizedByteSize(stat->bytes)
+                                : QLocale().toString(qulonglong(stat->files));
     } else {
       return tr("invalid");
     }
@@ -283,7 +294,7 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       } else {
         return QVariant(Qt::AlignLeft | Qt::AlignVCenter);
       }
-    } else if (column == COL_VERSION) {
+    } else if (column == COL_VERSION || column == COL_SIZE || column == COL_FILES) {
       return QVariant(Qt::AlignRight | Qt::AlignVCenter);
     } else if (column == COL_NOTES || column == COL_AUTHOR) {
       return QVariant(Qt::AlignLeft | Qt::AlignVCenter);
@@ -386,7 +397,14 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       return QVariant();
     }
   } else if (role == Qt::ToolTipRole) {
-    if (column == COL_BUGS) {
+    if (column == COL_SIZE || column == COL_FILES) {
+      const auto stat = diskStat(modInfo->name());
+      if (!stat) {
+        return QVariant();
+      }
+      return tr("%1 bytes in %n file(s)", "", static_cast<int>(stat->files))
+          .arg(QLocale().toString(qulonglong(stat->bytes)));
+    } else if (column == COL_BUGS) {
       const QDateTime checked = modInfo->bugsChecked();
       if (!checked.isValid()) {
         return modInfo->nexusId() > 0
@@ -1440,8 +1458,127 @@ QString ModList::getColumnName(int column)
     return tr("Author");
   case COL_BUGS:
     return tr("Bugs");
+  case COL_SIZE:
+    return tr("Size");
+  case COL_FILES:
+    return tr("Files");
   default:
     return tr("unknown");
+  }
+}
+
+std::optional<ModList::DiskStat> ModList::diskStat(const QString& name) const
+{
+  const auto it = m_DiskStats.constFind(name);
+  if (it == m_DiskStats.constEnd()) {
+    return std::nullopt;
+  }
+  return *it;
+}
+
+void ModList::updateDiskStats()
+{
+  if (!m_DiskWalk.isFinished()) {
+    // the walk running reads the list again when it ends
+    m_DiskWalkAgain = true;
+    return;
+  }
+
+  const MOShared::DirectoryEntry* structure = m_Organizer->directoryStructure();
+  QHash<QString, DiskStat> stats;
+  std::vector<std::pair<QString, QString>> toWalk;
+  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+    ModInfo::Ptr mod = ModInfo::getByIndex(i);
+    if (mod->isSeparator() || mod->isForeign()) {
+      continue;
+    }
+    const std::wstring origin = mod->internalName().toStdWString();
+    if (structure != nullptr && structure->originExists(origin)) {
+      // counted by the refresh; a mod disabled since keeps what it counted
+      const MOShared::FilesOrigin& o = structure->getOriginByName(origin);
+      stats.insert(mod->name(), DiskStat{o.diskBytes(), o.diskFiles()});
+      continue;
+    }
+    // read again each time, shown as last read meanwhile
+    const QString path = mod->absolutePath();
+    const auto walked  = m_WalkedStats.constFind(path.toLower());
+    if (walked != m_WalkedStats.constEnd()) {
+      stats.insert(mod->name(), *walked);
+    }
+    toWalk.emplace_back(mod->name(), path);
+  }
+  m_DiskStats = std::move(stats);
+  diskStatsChanged();
+
+  if (!toWalk.empty()) {
+    walkDiskStats(std::move(toWalk));
+  }
+}
+
+void ModList::walkDiskStats(std::vector<std::pair<QString, QString>> mods)
+{
+  m_DiskWalk = QtConcurrent::run([this, mods = std::move(mods)] {
+    // a pool thread: its priority is put back for the next task
+    const int priority = GetThreadPriority(GetCurrentThread());
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+
+    std::vector<std::pair<std::pair<QString, QString>, DiskStat>> results;
+    results.reserve(mods.size());
+    for (const auto& mod : mods) {
+      if (m_DiskWalkStop) {
+        break;
+      }
+      DiskStat stat;
+      env::forEachEntry(
+          QDir::toNativeSeparators(mod.second).toStdWString(), &stat,
+          [](void*, std::wstring_view) {}, [](void*, std::wstring_view) {},
+          [](void* cx, std::wstring_view, FILETIME, uint64_t size) {
+            auto* s = static_cast<DiskStat*>(cx);
+            ++s->files;
+            s->bytes += size;
+          });
+      results.emplace_back(mod, stat);
+    }
+
+    SetThreadPriority(GetCurrentThread(), priority);
+    if (m_DiskWalkStop) {
+      return;
+    }
+
+    // dropped by Qt when the list is gone
+    QMetaObject::invokeMethod(
+        this,
+        [this, results = std::move(results)] {
+          const MOShared::DirectoryEntry* structure = m_Organizer->directoryStructure();
+          for (const auto& [mod, stat] : results) {
+            m_WalkedStats.insert(mod.second.toLower(), stat);
+            const unsigned int index = ModInfo::getIndex(mod.first);
+            if (index == UINT_MAX) {
+              continue;
+            }
+            // a mod enabled meanwhile shows what the refresh counted
+            const std::wstring origin =
+                ModInfo::getByIndex(index)->internalName().toStdWString();
+            if (structure == nullptr || !structure->originExists(origin)) {
+              m_DiskStats.insert(mod.first, stat);
+            }
+          }
+          diskStatsChanged();
+          if (m_DiskWalkAgain) {
+            m_DiskWalkAgain = false;
+            updateDiskStats();
+          }
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void ModList::diskStatsChanged()
+{
+  const int rows = rowCount();
+  if (rows > 0) {
+    emit dataChanged(index(0, COL_SIZE), index(rows - 1, COL_FILES),
+                     {Qt::DisplayRole, Qt::ToolTipRole});
   }
 }
 
@@ -1508,6 +1645,12 @@ QString ModList::getColumnToolTip(int column) const
               "(\"-\": turned off by the author, \"?\": no such mod), read with "
               "right-click > Check Bug Reports on Nexus, or in the background when "
               "enabled in Settings > Nexus");
+  case COL_SIZE:
+    return tr("Size of the files in the folder of the mod, archives included, as read "
+              "at the last refresh");
+  case COL_FILES:
+    return tr("Number of files in the folder of the mod, an archive counting as one "
+              "file, as read at the last refresh");
   default:
     return tr("unknown");
   }

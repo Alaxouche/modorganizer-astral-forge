@@ -123,6 +123,11 @@ public:
   void saveState(const QHeaderView* header);
   bool restoreState(QHeaderView* header) const;
 
+  // whether columns a later build added to a header were shown once over a header state
+  // saved without them; kept with the states, so a reset of the states resets it
+  bool columnsIntroduced(const QString& name) const;
+  void setColumnsIntroduced(const QString& name);
+
   void saveState(const QSplitter* splitter);
   bool restoreState(QSplitter* splitter) const;
 

@@ -252,6 +252,30 @@ bool ModListSortProxy::lessThan(const QModelIndex& left, const QModelIndex& righ
       }
     }
   } break;
+  case ModList::COL_SIZE:
+  case ModList::COL_FILES: {
+    // unknown (separators, mods not read yet) first
+    const ModList* list   = m_Organizer->modList();
+    const bool bySize     = left.column() == ModList::COL_SIZE;
+    const auto value      = [list, bySize](const ModInfo& mod) -> int64_t {
+      const auto stat = list->diskStat(mod.name());
+      if (!stat) {
+        return -1;
+      }
+      return static_cast<int64_t>(bySize ? stat->bytes : stat->files);
+    };
+    const int64_t leftValue  = value(*leftMod);
+    const int64_t rightValue = value(*rightMod);
+    if (leftValue != rightValue) {
+      lt = leftValue < rightValue;
+    } else {
+      const int names =
+          QString::compare(leftMod->name(), rightMod->name(), Qt::CaseInsensitive);
+      if (names != 0) {
+        lt = names < 0;
+      }
+    }
+  } break;
   case ModList::COL_NOTES: {
     QString leftComments  = leftMod->comments();
     QString rightComments = rightMod->comments();

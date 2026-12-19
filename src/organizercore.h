@@ -20,6 +20,7 @@
 #include "settings.h"
 #include "uilocker.h"
 #include "usvfsconnector.h"
+#include "vfstrace.h"
 #include <boost/signals2.hpp>
 #include <delayedfilewriter.h>
 #include <imoinfo.h>
@@ -657,6 +658,10 @@ private:
   // while it waits, the status bar showing the build.
   QTimer m_VFSPrebuildTimer;
   QFuture<void> m_VFSBuild;
+
+  // the files a program read the last time it ran on the VFS, read ahead when it starts
+  // again; before usvfs goes, it keeps the list of a program still running
+  VfsTrace m_VfsTrace;
 
   std::unique_ptr<LinkDeployment> m_LinkDeployment;
 

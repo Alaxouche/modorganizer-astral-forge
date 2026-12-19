@@ -1053,9 +1053,55 @@ void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindo
   });
 }
 
+// Size and Files came after header states saved without them, which Qt restores with
+// them hidden: shown once, sized to their content, and the section stretched to the end
+// before them sized to its content too
+void ModListView::introduceColumns()
+{
+  auto& geometry = m_core->settings().geometry();
+  if (geometry.columnsIntroduced("mod_list_size")) {
+    return;
+  }
+  int last = -1;
+  for (int visual = header()->count() - 1; visual >= 0; --visual) {
+    const int logical = header()->logicalIndex(visual);
+    if (!header()->isSectionHidden(logical) && logical != ModList::COL_SIZE &&
+        logical != ModList::COL_FILES) {
+      last = logical;
+      break;
+    }
+  }
+  for (int column : {ModList::COL_SIZE, ModList::COL_FILES}) {
+    header()->setSectionHidden(column, false);
+    header()->resizeSection(column, std::max(header()->sectionSizeHint(column), 60));
+    m_sortProxy->setColumnVisible(column, true);
+  }
+  if (last != ModList::COL_NAME) {
+    m_introducedLast = last;
+  }
+  geometry.setColumnsIntroduced("mod_list_size");
+}
+
+void ModListView::narrowIntroducedColumn()
+{
+  if (m_introducedLast < 0) {
+    return;
+  }
+  // Qt can keep stretching the section that was last in the restored state: switching
+  // the stretch off and on makes it pick the last visible one again
+  if (header()->stretchLastSection()) {
+    header()->setStretchLastSection(false);
+    header()->setStretchLastSection(true);
+  }
+  header()->resizeSection(m_introducedLast,
+                          std::max(header()->sectionSizeHint(m_introducedLast), 60));
+  m_introducedLast = -1;
+}
+
 void ModListView::restoreState(const Settings& s)
 {
   s.geometry().restoreState(header());
+  introduceColumns();
 
   s.widgets().restoreIndex(ui.groupBy);
 
