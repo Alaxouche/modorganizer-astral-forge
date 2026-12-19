@@ -835,6 +835,16 @@ bool GeometrySettings::restoreState(QHeaderView* w) const
   return false;
 }
 
+bool GeometrySettings::columnsIntroduced(const QString& name) const
+{
+  return get<bool>(m_Settings, "Geometry", "columns_introduced_" + name, false);
+}
+
+void GeometrySettings::setColumnsIntroduced(const QString& name)
+{
+  set(m_Settings, "Geometry", "columns_introduced_" + name, true);
+}
+
 void GeometrySettings::saveState(const QSplitter* w)
 {
   set(m_Settings, "Geometry", stateSettingName(w), w->saveState());

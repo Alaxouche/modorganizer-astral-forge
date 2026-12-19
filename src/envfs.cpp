@@ -300,7 +300,8 @@ void forEachEntryImpl(void* cx, HandleCloserThread& hc,
           ft.dwLowDateTime  = DirInfo->LastWriteTime.LowPart;
           ft.dwHighDateTime = DirInfo->LastWriteTime.HighPart;
 
-          fileF(cx, toStringView(&oa), ft, DirInfo->AllocationSize.QuadPart);
+          // the size of the file, not the space it takes on the disk
+          fileF(cx, toStringView(&oa), ft, DirInfo->EndOfFile.QuadPart);
         }
       }
 

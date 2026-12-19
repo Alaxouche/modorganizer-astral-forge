@@ -752,6 +752,7 @@ void MainWindow::allowListResize()
     ui->modList->header()->setSectionResizeMode(i, QHeaderView::Interactive);
   }
   ui->modList->header()->setStretchLastSection(true);
+  ui->modList->narrowIntroducedColumn();
 
   // allow resize on plugin list
   for (int i = 0; i < ui->espList->header()->count(); ++i) {

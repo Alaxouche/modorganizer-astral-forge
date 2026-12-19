@@ -1928,6 +1928,9 @@ void OrganizerCore::onDirectoryRefreshed()
     refreshLists();
   }
 
+  // the Size and Files columns
+  m_ModList.updateDiskStats();
+
   emit directoryStructureReady();
 
   // the next launch finds the VFS built
@@ -2431,6 +2434,8 @@ bool OrganizerCore::beforeRun(
         std::rethrow_exception(error);
       }
     } else {
+      // reading ahead starts while the VFS is built
+      m_VfsTrace.programStarting(program);
       updateVFSMapping(fileMapping(profileName, customOverwrite), fileCounts);
       m_USVFS.updateForcedLibraries(forcedLibraries);
     }

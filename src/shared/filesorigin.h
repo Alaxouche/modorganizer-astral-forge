@@ -3,6 +3,8 @@
 
 #include "fileregisterfwd.h"
 
+#include <cstdint>
+
 namespace MOShared
 {
 
@@ -55,6 +57,21 @@ public:
 
   void removeFile(FileIndex index);
 
+  // the files of the folder of the origin and their total size, as counted the last
+  // time the folder was read; archives are not opened, they count as files
+  void resetDiskStats()
+  {
+    m_DiskFiles = 0;
+    m_DiskBytes = 0;
+  }
+  void addDiskFile(uint64_t size)
+  {
+    ++m_DiskFiles;
+    m_DiskBytes += size;
+  }
+  uint64_t diskFiles() const { return m_DiskFiles; }
+  uint64_t diskBytes() const { return m_DiskBytes; }
+
   bool containsArchive(std::wstring archiveName);
 
 private:
@@ -67,6 +84,9 @@ private:
   boost::weak_ptr<FileRegister> m_FileRegister;
   boost::weak_ptr<OriginConnection> m_OriginConnection;
   mutable std::mutex m_Mutex;
+  // written by the one thread that reads the folder
+  uint64_t m_DiskFiles = 0;
+  uint64_t m_DiskBytes = 0;
 };
 
 }  // namespace MOShared

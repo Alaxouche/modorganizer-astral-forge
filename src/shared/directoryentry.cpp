@@ -125,6 +125,7 @@ void DirectoryEntry::addFromOrigin(env::DirectoryWalker& walker,
 {
   FilesOrigin& origin = createOrigin(originName, directory, priority, stats);
 
+  origin.resetDiskStats();
   if (!directory.empty()) {
     addFiles(walker, origin, directory, stats);
   }
@@ -659,7 +660,8 @@ void DirectoryEntry::addFiles(env::DirectoryWalker& walker, FilesOrigin& origin,
           onDirectoryEnd((Context*)pcx, path);
         },
 
-        [](void* pcx, std::wstring_view path, FILETIME ft, uint64_t) {
+        [](void* pcx, std::wstring_view path, FILETIME ft, uint64_t size) {
+          ((Context*)pcx)->origin.addDiskFile(size);
           onFile((Context*)pcx, path, ft);
         });
   }

@@ -60,6 +60,11 @@ public:
   // restore/save the state between session
   //
   void restoreState(const Settings& s);
+  // shows once the columns added after the header state was saved
+  void introduceColumns();
+  // sizes to its content the section that was stretched to the end before them, once
+  // the header stretches its last section
+  void narrowIntroducedColumn();
   void saveState(Settings& s) const;
 
   // check if collapsible separators are currently used
@@ -331,6 +336,7 @@ public:  // member variables
   ModListViewActions* m_actions;
 
   ModListSortProxy* m_sortProxy;
+  int m_introducedLast = -1;
   ModListByPriorityProxy* m_byPriorityProxy;
   QtGroupingProxy* m_byCategoryProxy;
   QtGroupingProxy* m_byNexusIdProxy;
