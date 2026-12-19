@@ -22,6 +22,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include "hookmanager.h"
 #include "loghelpers.h"
 #include "redirectiontree.h"
+#include "hooks/trace.h"
 #include "stats.h"
 #include "usvfs_version.h"
 #include "usvfsparametersprivate.h"
@@ -656,6 +657,19 @@ void WINAPI usvfsPublishMappings()
   if (context != nullptr) {
     context->publishTrees();
   }
+}
+
+BOOL WINAPI usvfsTraceStart()
+{
+  if (context == nullptr) {
+    return FALSE;
+  }
+  return usvfs::trace::start(context->callParameters().instanceName) ? TRUE : FALSE;
+}
+
+size_t WINAPI usvfsTraceSave(LPCWSTR file)
+{
+  return usvfs::trace::save(file);
 }
 
 /// ensure the specified path exists. If a physical path of the same name

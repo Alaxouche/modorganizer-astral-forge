@@ -150,6 +150,14 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
     the disk is not asked for again, and the folder is found in the tree without boost.
     An animation framework that walks its 7,000 folders at start lists each in 160 µs
     instead of 240 µs.
+11. **The files a program read, for reading them ahead.** `usvfsTraceStart` (new
+    export) makes a block of named shared memory (`usvfs_trace_<instance>`, 65,536
+    entries of 512 bytes, the same for the 32-bit and the 64-bit DLL) and empties it.
+    The processes of the instance that find it note there each file the VFS rerouted
+    that they open to read, once per file, in the order they first open it; a process
+    that finds no block notes nothing. `usvfsTraceSave` writes the list to a file, one
+    path per line. Mod Organizer Astral Forge keeps the list of each program and reads
+    those files ahead the next time it starts.
 
 ## Measured
 

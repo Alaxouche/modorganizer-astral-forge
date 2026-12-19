@@ -25,6 +25,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 
 #include <test_helpers.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 
@@ -38,6 +39,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <hookcontext.h>
 #include <hooks/kernel32.h>
 #include <hooks/ntdll.h>
+#include <hooks/trace.h>
 #include <logging.h>
 #include <stringcast.h>
 #include <unicodestring.h>
@@ -539,6 +541,52 @@ TEST_F(USVFSTest, NtQueryObjectVirtualFile)
   }
 
   usvfs::hook_NtClose(hdl);
+}
+
+// the list of the files opened through the VFS: a rerouted file opened to read is noted
+// once, an open that only reads attributes is not
+TEST_F(USVFSTest, TraceNotesReroutedReads)
+{
+  auto params = defaultUsvfsParams("usvfs_trace_test");
+  std::unique_ptr<usvfs::HookContext> ctx(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  usvfs::RedirectionTreeContainer& tree = ctx->redirectionTable();
+  tree.addFile(L"C:\\tracetest_read.exe", usvfs::RedirectionDataLocal(REAL_FILEA));
+  tree.addFile(L"C:\\tracetest_attributes.exe", usvfs::RedirectionDataLocal(REAL_FILEA));
+
+  ASSERT_TRUE(usvfs::trace::start("usvfs_trace_test"));
+
+  for (int i = 0; i < 2; ++i) {
+    HANDLE hdl = hooked_NtOpenFile(L"C:\\tracetest_read.exe", FILE_GENERIC_READ,
+                                   FILE_SHARE_READ,
+                                   FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    ASSERT_NE(INVALID_HANDLE_VALUE, hdl);
+    usvfs::hook_NtClose(hdl);
+  }
+  HANDLE hdl = hooked_NtOpenFile(L"C:\\tracetest_attributes.exe",
+                                 FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_READ,
+                                 FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+  ASSERT_NE(INVALID_HANDLE_VALUE, hdl);
+  usvfs::hook_NtClose(hdl);
+
+  wchar_t temp[MAX_PATH] = {};
+  ASSERT_NE(0u, GetTempPathW(MAX_PATH, temp));
+  const std::wstring file = std::wstring(temp) + L"usvfs_trace_test.txt";
+  ASSERT_EQ(1u, usvfs::trace::save(file.c_str()));
+
+  std::ifstream in(file, std::ios::binary);
+  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  in.close();
+  DeleteFileW(file.c_str());
+  std::replace(text.begin(), text.end(), '/', '\\');
+  std::transform(text.begin(), text.end(), text.begin(), [](char c) {
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  });
+  ASSERT_EQ(std::string("c:\\windows\\notepad.exe\n"), text);
+
+  // a new list starts empty
+  ASSERT_TRUE(usvfs::trace::start("usvfs_trace_test"));
+  ASSERT_EQ(0u, usvfs::trace::save(file.c_str()));
 }
 
 TEST_F(USVFSTestAuto, CannotCreateLinkToFileInNonexistantDirectory)

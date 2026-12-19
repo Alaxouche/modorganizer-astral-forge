@@ -78,6 +78,23 @@ extern "C"
   DLLEXPORT void WINAPI usvfsPublishMappings();
 
   /**
+   * Starts a new list of the files the processes of the VFS open through it to read:
+   * the files the VFS rerouted, in the order they were first opened, each once.
+   * Processes started from now on note them; processes already running note them only
+   * when an earlier call made the list before they started. Empties the list: call it
+   * when no process of the VFS runs. FALSE when there is no VFS or the list could not
+   * be made.
+   */
+  DLLEXPORT BOOL WINAPI usvfsTraceStart();
+
+  /**
+   * Writes the files noted since the last usvfsTraceStart to a file, one full path per
+   * line in UTF-8. Returns the number of paths written, 0 when there were none or the
+   * file could not be written.
+   */
+  DLLEXPORT size_t WINAPI usvfsTraceSave(LPCWSTR file);
+
+  /**
    * link a file virtually
    * @note: the directory the destination file resides in has to exist - at least
    * virtually.

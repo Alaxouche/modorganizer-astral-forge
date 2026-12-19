@@ -22,6 +22,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include "exceptionex.h"
 #include "hookcallcontext.h"
 #include "hooks/missing.h"
+#include "hooks/trace.h"
 #include "loghelpers.h"
 #include "usvfs.h"
 #include <shared_memory.h>
@@ -84,6 +85,8 @@ HookContext::HookContext(const usvfsParameters& params, HMODULE module)
   usvfs::shared::attachTreeGeneration(params.instanceName);
   // the directories the processes of the instance found missing on the disk
   usvfs::missing::attachShared(params.instanceName);
+  // the list of the files opened through the VFS, when the controller asked for one
+  usvfs::trace::attach(params.instanceName);
 
   if (m_Tree.get() == nullptr) {
     USVFS_THROW_EXCEPTION(usage_error()

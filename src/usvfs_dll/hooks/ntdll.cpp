@@ -24,6 +24,7 @@
 #include "missing.h"
 #include "sharedids.h"
 #include "shortnames.h"
+#include "trace.h"
 
 namespace ulog = usvfs::log;
 namespace ush  = usvfs::shared;
@@ -1355,6 +1356,10 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
                        IoStatusBlock, ShareAccess, OpenOptions);
     POST_REALCALL
     usvfs::stats::noteStatus(redir.redirected, res);
+    if (res == STATUS_SUCCESS && redir.redirected) {
+      usvfs::trace::noteOpen(static_cast<LPCWSTR>(redir.path), redir.path.size(),
+                             DesiredAccess, FILE_OPEN, OpenOptions);
+    }
     if (SUCCEEDED(res) && storePath) {
       // store the original search path for use during iteration
       usvfs::listing::rememberSearchPath(*FileHandle, static_cast<LPCWSTR>(fullName));
@@ -1522,6 +1527,11 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     if (res == STATUS_SUCCESS) {
       if (rerouter.newReroute())
         rerouter.insertMapping(WRITE_CONTEXT());
+
+      if (rerouter.wasRerouted() && !rerouter.isDir()) {
+        usvfs::trace::noteOpen(static_cast<LPCWSTR>(redir.path), redir.path.size(),
+                               DesiredAccess, CreateDisposition, CreateOptions);
+      }
 
       if (rerouter.isDir() && rerouter.wasRerouted() &&
           ((FileAttributes & FILE_OPEN_FOR_BACKUP_INTENT) ==
