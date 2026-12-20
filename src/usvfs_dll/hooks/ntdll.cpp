@@ -149,11 +149,32 @@ private:
 
 HandleTracker ntdllHandleTracker;
 
+// Whether the attributes name a stream of the file a handle has open: a name relative to
+// that handle that starts with a colon (":Zone.Identifier:$DATA"). CopyFile creates the
+// streams of the copy this way, relative to the handle of the new file.
+bool isStreamOfHandle(const OBJECT_ATTRIBUTES* objectAttributes)
+{
+  if (objectAttributes == nullptr || objectAttributes->RootDirectory == nullptr) {
+    return false;
+  }
+  const PUNICODE_STRING name = objectAttributes->ObjectName;
+  return name != nullptr && name->Buffer != nullptr && name->Length >= sizeof(WCHAR) &&
+         name->Buffer[0] == L':';
+}
+
 UnicodeString CreateUnicodeString(const OBJECT_ATTRIBUTES* objectAttributes)
 {
   UnicodeString result = ntdllHandleTracker.lookup(objectAttributes->RootDirectory);
   if (objectAttributes->ObjectName != nullptr) {
-    result.appendPath(objectAttributes->ObjectName);
+    if (isStreamOfHandle(objectAttributes) && result.size() > 0) {
+      // a stream follows the file name directly: "file:stream", not "file\:stream"
+      std::wstring path(static_cast<LPCWSTR>(result), result.size());
+      path.append(objectAttributes->ObjectName->Buffer,
+                  objectAttributes->ObjectName->Length / sizeof(WCHAR));
+      result = path;
+    } else {
+      result.appendPath(objectAttributes->ObjectName);
+    }
   }
   return result;
 }
@@ -189,7 +210,9 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
   result.path       = inPath;
   result.redirected = false;
 
-  if (callContext.active()) {
+  // the lookup skips the 4 characters of the "\??\" prefix: a shorter name (one relative
+  // to a handle the tracker does not know) has nothing to look up
+  if (callContext.active() && result.path.size() >= 4) {
     // see if the file exists in the redirection tree
     LPCWSTR widePath = static_cast<LPCWSTR>(result.path) + 4;
     // a path through an 8.3 alias is looked up by its long names
@@ -345,7 +368,11 @@ struct OpenInfo
 // Notes a file the process opened: its path, for the names hooks give back, for opens
 // relative to it and for listing it; and whether it may change what listings show. A
 // file that was not rerouted and cannot be a directory needs no path: the hooks that
-// look a handle up would find nothing to change for it.
+// look a handle up would find nothing to change for it. (A name relative to a file
+// handle is one of its streams, which the open hooks pass on as they are: see
+// isStreamOfHandle. The official usvfs kept every path, so it never saw such a name
+// without its file; here an untracked handle left ":stream" alone, taken relative to
+// the current directory.)
 void trackOpenedFile(HANDLE handle, OpenInfo& info, POBJECT_ATTRIBUTES attributes,
                      ACCESS_MASK access, ULONG disposition, ULONG options)
 {
@@ -1311,6 +1338,16 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     storePath = true;
   }
 
+  // a stream of the file a handle has open: the handle already names the real file,
+  // wherever the VFS sent it, so the name needs no rerouting
+  if (isStreamOfHandle(ObjectAttributes)) {
+    PRE_REALCALL
+    res = ::NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
+                       ShareAccess, OpenOptions);
+    POST_REALCALL
+    return res;
+  }
+
   UnicodeString fullName = CreateUnicodeString(ObjectAttributes);
   usvfs::stats::notePath(static_cast<LPCWSTR>(fullName), fullName.size());
 
@@ -1418,6 +1455,20 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     return ::NtCreateFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
                           AllocationSize, FileAttributes, ShareAccess,
                           CreateDisposition, CreateOptions, EaBuffer, EaLength);
+  }
+
+  // a stream of the file a handle has open (CopyFile creates the streams of the copy
+  // relative to its handle): the handle already names the real file. Built into a path,
+  // the name would be ":stream" alone for a handle the tracker does not know, taken
+  // relative to the current directory: below Data, a create went to the overwrite
+  // folder as "overwrite\:stream", an invalid name (ERROR_INVALID_NAME from CopyFile).
+  if (isStreamOfHandle(ObjectAttributes)) {
+    PRE_REALCALL
+    res = ::NtCreateFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
+                         AllocationSize, FileAttributes, ShareAccess, CreateDisposition,
+                         CreateOptions, EaBuffer, EaLength);
+    POST_REALCALL
+    return res;
   }
 
   UnicodeString inPath = CreateUnicodeString(ObjectAttributes);

@@ -33,7 +33,11 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
    hooked `GetFileAttributesW` first; plain drive-letter paths are looked up in the tree
    without boost path normalisation or a conversion per component; the handle map is
    split in shards and keeps only the handles that need their path; the hook stack of a
-   thread is a `thread_local`.
+   thread is a `thread_local`. A stream opened relative to a file's handle
+   (`:Zone.Identifier`, which CopyFile copies with a downloaded file) is passed on as it
+   is: the handle already names the real file. Before forge.17, with no path kept for
+   that handle, the stream name was taken relative to the current directory, and a
+   program started in Data had its copies fail with `ERROR_INVALID_NAME`.
 4. **`usvfsVirtualLinkDirectoryListing`**, which links a directory from a listing its
    caller already made (MO2 walks its mods to refresh them) instead of reading the disk
    again. The tree is the same, node for node. **`usvfsVirtualLinkReserve`** sizes the

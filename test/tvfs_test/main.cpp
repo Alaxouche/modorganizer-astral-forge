@@ -589,6 +589,126 @@ TEST_F(USVFSTest, TraceNotesReroutedReads)
   ASSERT_EQ(0u, usvfs::trace::save(file.c_str()));
 }
 
+// FILE_OVERWRITE_IF of winternl.h
+constexpr ULONG kOverwriteIf = 0x00000005;
+
+// NtCreateFile through its hook, with a full path (root == nullptr) or a name relative
+// to the handle root
+static NTSTATUS hooked_NtCreateFile(HANDLE root, const std::wstring& name,
+                                    ACCESS_MASK access, ULONG disposition, HANDLE* out)
+{
+  std::wstring full = root == nullptr ? L"\\??\\" + name : name;
+  UNICODE_STRING string;
+  string.Buffer        = full.data();
+  string.Length        = static_cast<USHORT>(full.size() * sizeof(WCHAR));
+  string.MaximumLength = string.Length;
+  OBJECT_ATTRIBUTES attributes;
+  attributes.Length                   = sizeof(OBJECT_ATTRIBUTES);
+  attributes.RootDirectory            = root;
+  attributes.ObjectName               = &string;
+  attributes.Attributes               = 0x40;  // OBJ_CASE_INSENSITIVE
+  attributes.SecurityDescriptor       = nullptr;
+  attributes.SecurityQualityOfService = nullptr;
+  IO_STATUS_BLOCK statusBlock;
+  *out = INVALID_HANDLE_VALUE;
+  return usvfs::hook_NtCreateFile(out, access | SYNCHRONIZE, &attributes, &statusBlock,
+                                  nullptr, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
+                                  disposition,
+                                  FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                                  nullptr, 0);
+}
+
+// CopyFile creates the streams of the copy (Zone.Identifier of a downloaded file)
+// relative to the handle of the new file. A copy outside the VFS is a handle the hooks
+// keep no path for: the stream name alone was taken relative to the current directory,
+// and below a create target it went to the overwrite folder as "overwrite\:stream", an
+// invalid name (ERROR_INVALID_NAME from CopyFile, for programs MO2 starts in Data).
+TEST_F(USVFSTest, StreamOfUntrackedHandleIsNotRerouted)
+{
+  auto params = defaultUsvfsParams("usvfs_stream_test");
+  std::unique_ptr<usvfs::HookContext> ctx(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+
+  wchar_t temp[MAX_PATH] = {};
+  ASSERT_NE(0u, GetTempPathW(MAX_PATH, temp));
+  const std::wstring base      = std::wstring(temp) + L"usvfs_stream_test";
+  const std::wstring data      = base + L"\\data";
+  const std::wstring overwrite = base + L"\\overwrite";
+  const std::wstring out       = base + L"\\out";
+  for (const auto& dir : {base, data, overwrite, out}) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+  }
+  // the data folder, created into overwrite, as MO2 links its overwrite folder: the
+  // folders above it first, as usvfsVirtualLinkDirectoryStatic adds them
+  usvfs::RedirectionTreeContainer& tree = ctx->redirectionTable();
+  for (size_t sep = data.find(L'\\'); sep != std::wstring::npos;
+       sep           = data.find(L'\\', sep + 1)) {
+    const std::wstring folder = data.substr(0, sep);
+    tree.addDirectory(folder.c_str(),
+                      usvfs::RedirectionDataLocal(
+                          ush::string_cast<std::string>(folder, ush::CodePage::UTF8) +
+                          "\\"),
+                      usvfs::shared::FLAG_DUMMY, false);
+  }
+  tree.addDirectory(data.c_str(),
+                    usvfs::RedirectionDataLocal(
+                        ush::string_cast<std::string>(overwrite, ush::CodePage::UTF8) +
+                        "\\"),
+                    usvfs::shared::FLAG_DIRECTORY | usvfs::shared::FLAG_CREATETARGET,
+                    true);
+
+  // the copy is created before the current directory changes: the hooks are not
+  // installed here, so SetCurrentDirectoryW closes the handle of the first current
+  // directory without the hooked NtClose, and the tracker keeps its path, which a new
+  // handle with the same value would then be given
+  const std::wstring copy = out + L"\\copy.esp";
+  HANDLE file             = INVALID_HANDLE_VALUE;
+  HANDLE stream           = INVALID_HANDLE_VALUE;
+  const NTSTATUS fileRes =
+      hooked_NtCreateFile(nullptr, copy, FILE_GENERIC_WRITE, kOverwriteIf, &file);
+
+  wchar_t previous[MAX_PATH] = {};
+  GetCurrentDirectoryW(MAX_PATH, previous);
+  const bool inData = SetCurrentDirectoryW(data.c_str()) != FALSE;
+  const NTSTATUS streamRes =
+      fileRes == STATUS_SUCCESS
+          ? hooked_NtCreateFile(file, L":Zone.Identifier:$DATA", FILE_GENERIC_WRITE,
+                                kOverwriteIf, &stream)
+          : fileRes;
+  SetCurrentDirectoryW(previous);
+  if (stream != INVALID_HANDLE_VALUE) {
+    usvfs::hook_NtClose(stream);
+  }
+  if (file != INVALID_HANDLE_VALUE) {
+    usvfs::hook_NtClose(file);
+  }
+
+  const bool streamOnCopy =
+      GetFileAttributesW((copy + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
+  bool overwriteEmpty = true;
+  WIN32_FIND_DATAW fd;
+  HANDLE find = FindFirstFileW((overwrite + L"\\*").c_str(), &fd);
+  if (find != INVALID_HANDLE_VALUE) {
+    do {
+      if (wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) {
+        overwriteEmpty = false;
+      }
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+  }
+
+  DeleteFileW(copy.c_str());
+  for (const auto& dir : {out, overwrite, data, base}) {
+    RemoveDirectoryW(dir.c_str());
+  }
+
+  ASSERT_TRUE(inData);
+  ASSERT_EQ(STATUS_SUCCESS, fileRes);
+  ASSERT_EQ(STATUS_SUCCESS, streamRes);
+  ASSERT_TRUE(streamOnCopy);
+  ASSERT_TRUE(overwriteEmpty);
+}
+
 TEST_F(USVFSTestAuto, CannotCreateLinkToFileInNonexistantDirectory)
 {
   ASSERT_EQ(FALSE, usvfsVirtualLinkFile(
