@@ -439,6 +439,8 @@ void ModInfoRegular::saveMetaSoon()
 
 void ModInfoRegular::saveMeta()
 {
+  QMutexLocker saveLock(&m_SaveMutex);
+
   // only write meta data if the mod directory exists
   if (m_MetaInfoChanged && QFile::exists(absolutePath())) {
     QSettings metaFile(absolutePath().append("/meta.ini"), QSettings::IniFormat);
@@ -1210,7 +1212,9 @@ bool ModInfoRegular::setPluginSetting(const QString& pluginName, const QString& 
 {
   m_PluginSettings[pluginName][key] = value;
   m_MetaInfoChanged                 = true;
-  saveMetaSoon();
+  // written now, as in the official build: a plugin can read meta.ini or refresh
+  // right after (FOMOD Plus keeps the choices of an installation this way)
+  saveMeta();
   return true;
 }
 
@@ -1224,6 +1228,6 @@ ModInfoRegular::clearPluginSettings(const QString& pluginName)
   auto settings = itp->second;
   m_PluginSettings.erase(itp);
   m_MetaInfoChanged = true;
-  saveMetaSoon();
+  saveMeta();
   return settings;
 }

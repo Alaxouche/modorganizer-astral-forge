@@ -2,6 +2,7 @@
 #define MODINFOREGULAR_H
 
 #include <atomic>
+#include <QMutex>
 #include <limits>
 #include <optional>
 
@@ -581,6 +582,8 @@ private:
   std::map<QString, std::map<QString, QVariant>> m_PluginSettings;
 
   bool m_MetaInfoChanged;
+  // saveMeta() runs on the UI thread and on the thread of the periodic save
+  QMutex m_SaveMutex;
   bool m_IsAlternate;
   bool m_Converted;
   bool m_Validated;

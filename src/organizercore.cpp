@@ -89,6 +89,20 @@ using namespace MOBase;
 
 static env::CoreDumpTypes g_coreDumpType = env::CoreDumpTypes::Mini;
 
+// A plugin can refresh at the end of an installation (FOMOD Plus does), which makes
+// the mods again: what is written to the mod the installation returned would be lost
+// at the next save of the one now in the list.
+static ModInfo::Ptr listedMod(ModInfo::Ptr mod)
+{
+  if (mod != nullptr) {
+    const unsigned int index = ModInfo::getIndex(mod->name());
+    if (index != UINT_MAX) {
+      return ModInfo::getByIndex(index);
+    }
+  }
+  return mod;
+}
+
 template <typename InputIterator>
 QStringList toStringList(InputIterator current, InputIterator end)
 {
@@ -1100,8 +1114,9 @@ ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
       }
     }
 
-    const auto [modIndex, modInfo] =
+    const auto [modIndex, installedMod] =
         doInstall(fileName, modName, currentMod, priority, false);
+    const ModInfo::Ptr modInfo = listedMod(installedMod);
 
     if (modInfo != nullptr) {
       // written now: the next install into this mod (a merge) reads meta.ini again,
@@ -1136,8 +1151,9 @@ ModInfo::Ptr OrganizerCore::installArchive(const QString& archivePath, int prior
   if (!initModName.isEmpty()) {
     modName.update(initModName, GUESS_USER);
   }
-  const auto [modIndex, modInfo] =
+  const auto [modIndex, installedMod] =
       doInstall(archivePath, modName, currentMod, priority, reinstallation);
+  const ModInfo::Ptr modInfo = listedMod(installedMod);
   if (m_CurrentProfile == nullptr) {
     return nullptr;
   }

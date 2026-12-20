@@ -245,6 +245,12 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
   TimeThis tt("ModInfo::updateFromDisc()");
 
   QMutexLocker lock(&s_Mutex);
+  // the mods are made again from their meta.ini below: a change not written yet
+  // (the save is periodic) would be missing from the new mod, which would then
+  // drop it from meta.ini at its next save
+  for (const auto& mod : s_Collection) {
+    mod->saveMeta();
+  }
   s_Collection.clear();
   s_NextID    = 0;
   s_Overwrite = nullptr;
@@ -317,6 +323,12 @@ void ModInfo::updateFromDiscAfterInstall(const QString& modsDirectory,
     }
   }
 
+  // the mods are made again from their meta.ini below: a change not written yet
+  // (the save is periodic) would be missing from the new mod, which would then
+  // drop it from meta.ini at its next save
+  for (const auto& mod : s_Collection) {
+    mod->saveMeta();
+  }
   s_Collection.clear();
   s_Overwrite = nullptr;
 
