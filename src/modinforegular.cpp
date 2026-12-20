@@ -390,6 +390,8 @@ void ModInfoRegular::readMeta()
 
 void ModInfoRegular::saveMeta()
 {
+  QMutexLocker saveLock(&m_SaveMutex);
+
   // only write meta data if the mod directory exists
   if (m_MetaInfoChanged && QFile::exists(absolutePath())) {
     QSettings metaFile(absolutePath().append("/meta.ini"), QSettings::IniFormat);
