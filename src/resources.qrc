@@ -38,6 +38,7 @@
         <file alias="unchecked-checkbox">resources/icons8-unchecked-checkbox.png</file>
         <file alias="indeterminate-checkbox">resources/icons8-indeterminate-checkbox.png</file>
         <file>resources/internet-web-browser.png</file>
+        <file>resources/collections.png</file>
         <file alias="update">resources/system-software-update.png</file>
         <file alias="help">resources/help-browser_32.png</file>
         <file>resources/system-installer.png</file>
