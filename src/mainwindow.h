@@ -44,6 +44,7 @@ class DataTab;
 class DownloadsTab;
 class SavesTab;
 class BrowserDialog;
+class CollectionDownloader;
 
 class PluginListSortProxy;
 namespace BSA
@@ -313,6 +314,10 @@ private:
 
   std::unique_ptr<BrowserDialog> m_IntegratedBrowser;
 
+  // created the first time it is opened, then only hidden so its downloads go on
+  CollectionDownloader* m_CollectionDownloader = nullptr;
+  CollectionDownloader* collectionDownloader();
+
   MOBase::DelayedFileWriter m_ArchiveListWriter;
 
   QAction* m_LinkToolbar;
@@ -456,6 +461,7 @@ private slots:  // ui slots
   void on_action_Refresh_triggered();
   void on_actionModify_Executables_triggered();
   void on_actionNexus_triggered();
+  void on_actionCollections_triggered();
   void on_actionNotifications_triggered();
   void on_actionSettings_triggered();
   void on_actionUpdate_triggered();

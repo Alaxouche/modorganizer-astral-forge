@@ -527,6 +527,9 @@ signals:
   // Notify of a general UI refresh
   void refreshTriggered();
 
+  // an nxm link of a collection was opened: nxm://<game>/collections/<slug>/revisions/<n>
+  void collectionRequested(const QString& slug, int revision);
+
 private:
   std::pair<unsigned int, ModInfo::Ptr> doInstall(const QString& archivePath,
                                                   MOBase::GuessedValue<QString> modName,

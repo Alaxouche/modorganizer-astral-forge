@@ -468,6 +468,16 @@ void OrganizerCore::startMOUpdate()
 void OrganizerCore::downloadRequestedNXM(const QString& url)
 {
   log::debug("download requested: {}", url);
+
+  // a collection is not a file: the collection downloader opens it
+  static const QRegularExpression collectionLink(
+      R"(^nxm://[^/]+/collections/([^/?#]+)(?:/revisions/(\d+|latest))?)",
+      QRegularExpression::CaseInsensitiveOption);
+  const auto collection = collectionLink.match(url);
+  if (collection.hasMatch()) {
+    emit collectionRequested(collection.captured(1), collection.captured(2).toInt());
+    return;
+  }
   if (nexusApi()) {
     // the same link clicked twice while the login runs is downloaded once
     if (!m_PendingDownloads.contains(url)) {

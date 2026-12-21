@@ -29,6 +29,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "categoriesdialog.h"
 #include "datatab.h"
 #include "downloadlist.h"
+#include "collectiondownloader.h"
 #include "downloadstab.h"
 #include "editexecutablesdialog.h"
 #include "envshortcut.h"
@@ -502,6 +503,10 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
 
   connect(&m_OrganizerCore, &OrganizerCore::modInstalled, this,
           &MainWindow::modInstalled);
+  connect(&m_OrganizerCore, &OrganizerCore::collectionRequested, this,
+          [this](const QString& slug, int revision) {
+            collectionDownloader()->openCollection(slug, revision);
+          });
 
   connect(&m_CategoryFactory, SIGNAL(nexusCategoryRefresh(CategoriesDialog*)), this,
           SLOT(refreshNexusCategories(CategoriesDialog*)));
@@ -3153,6 +3158,22 @@ void MainWindow::on_actionNexus_triggered()
   if (game->gameNexusName().isEmpty() && game->primarySources().count())
     gameName = game->primarySources()[0];
   shell::Open(QUrl(NexusInterface::instance().getGameURL(gameName)));
+}
+
+CollectionDownloader* MainWindow::collectionDownloader()
+{
+  if (m_CollectionDownloader == nullptr) {
+    m_CollectionDownloader = new CollectionDownloader(m_OrganizerCore, this);
+  }
+  return m_CollectionDownloader;
+}
+
+void MainWindow::on_actionCollections_triggered()
+{
+  CollectionDownloader* window = collectionDownloader();
+  window->show();
+  window->raise();
+  window->activateWindow();
 }
 
 void MainWindow::installTranslator(const QString& name)
