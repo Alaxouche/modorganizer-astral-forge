@@ -527,7 +527,8 @@ signals:
   // Notify of a general UI refresh
   void refreshTriggered();
 
-  // an nxm link of a collection was opened: nxm://<game>/collections/<slug>/revisions/<n>
+  // an nxm link of a collection was opened:
+  // nxm://<game>/collections/<slug>/revisions/<n>
   void collectionRequested(const QString& slug, int revision);
 
 private:
@@ -643,6 +644,7 @@ private:
   // while it waits, the status bar showing the build.
   QTimer m_VFSPrebuildTimer;
   QFuture<void> m_VFSBuild;
+  int m_LaunchesRunning = 0;
 
   // the files a program read the last time it ran on the VFS, read ahead when it starts
   // again; before usvfs goes, it keeps the list of a program still running
@@ -656,6 +658,27 @@ private:
   QFuture<void> m_OverwriteRecord;
   void prebuildVFS();
   void waitForVFSBuild();
+
+public:
+  // Held from the build of the VFS to the start of its program, which publishes the
+  // tree: a refresh that ends meanwhile (behind the question about Steam) must not have
+  // another one half built by then.
+  class LaunchGuard
+  {
+  public:
+    explicit LaunchGuard(OrganizerCore& core) : m_Core(core)
+    {
+      ++m_Core.m_LaunchesRunning;
+    }
+    ~LaunchGuard() { --m_Core.m_LaunchesRunning; }
+    LaunchGuard(const LaunchGuard&)            = delete;
+    LaunchGuard& operator=(const LaunchGuard&) = delete;
+
+  private:
+    OrganizerCore& m_Core;
+  };
+
+private:
   void updateVFSMapping(const MappingType& mapping,
                         const std::vector<std::pair<std::wstring, size_t>>& fileCounts);
 

@@ -656,7 +656,7 @@ void OrganizerCore::prebuildVFS()
     // the end of the refresh schedules it again
     return;
   }
-  if (m_VFSBuild.isRunning()) {
+  if (m_VFSBuild.isRunning() || m_LaunchesRunning > 0) {
     m_VFSPrebuildTimer.start();
     return;
   }
@@ -2218,6 +2218,10 @@ void OrganizerCore::syncOverwrite()
                                  qApp->activeWindow());
   if (syncDialog.exec() == QDialog::Accepted) {
     syncDialog.apply(QDir::fromNativeSeparators(m_Settings.paths().mods()));
+    // the files went to any of the mods
+    for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+      ModInfo::getByIndex(i)->diskContentModified();
+    }
     modInfo->diskContentModified();
     refreshDirectoryStructure();
   }

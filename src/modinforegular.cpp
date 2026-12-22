@@ -31,6 +31,28 @@ static bool ByName(const ModInfo::Ptr& LHS, const ModInfo::Ptr& RHS)
 }
 }  // namespace
 
+struct ModInfoRegular::MetaSnapshot
+{
+  std::vector<std::pair<QString, QVariant>> values;
+  std::vector<std::pair<int, int>> installedFiles;
+  std::map<QString, std::map<QString, QVariant>> pluginSettings;
+};
+
+struct ModInfoRegular::MetaSave
+{
+  // held while meta.ini is written
+  QMutex writing;
+
+  // guards what follows, never held during a write
+  QMutex mutex;
+  QString modPath;
+  std::optional<MetaSnapshot> pending;
+
+  // writes the last snapshot, once whatever is being written is done
+  void flush();
+  bool write(const QString& path, const MetaSnapshot& meta);
+};
+
 ModInfoRegular::ModInfoRegular(const QDir& path, OrganizerCore& core)
     : ModInfoWithConflictInfo(core), m_Name(path.dirName()),
       m_Path(path.absolutePath()), m_Repository(),
@@ -42,6 +64,7 @@ ModInfoRegular::ModInfoRegular(const QDir& path, OrganizerCore& core)
 {
   m_CreationTime = QFileInfo(path.absolutePath()).birthTime();
   // read out the meta-file for information
+  m_MetaSave = std::make_shared<MetaSave>();
   readMeta();
   if (m_GameName.compare(core.managedGame()->gameShortName(), Qt::CaseInsensitive) != 0)
     if (!core.managedGame()->primarySources().contains(m_GameName, Qt::CaseInsensitive))
@@ -360,6 +383,13 @@ void ModInfoRegular::readMeta()
 {
   static const bool verify = qEnvironmentVariableIsSet("MO2_VERIFY_META_CACHE");
 
+  // what the file holds replaces the values not written yet
+  QMutexLocker writeLock(&m_MetaSave->writing);
+  {
+    QMutexLocker pendingLock(&m_MetaSave->mutex);
+    m_MetaSave->pending.reset();
+  }
+
   const QString metaPath = m_Path + "/meta.ini";
 
   WIN32_FILE_ATTRIBUTE_DATA attributes;
@@ -388,87 +418,144 @@ void ModInfoRegular::readMeta()
                                  attributes.nFileSizeLow, std::move(meta)});
 }
 
-void ModInfoRegular::saveMeta()
+void ModInfoRegular::MetaSave::flush()
 {
-  QMutexLocker saveLock(&m_SaveMutex);
+  QMutexLocker writeLock(&writing);
 
-  // only write meta data if the mod directory exists
-  if (m_MetaInfoChanged && QFile::exists(absolutePath())) {
-    QSettings metaFile(absolutePath().append("/meta.ini"), QSettings::IniFormat);
-    if (metaFile.status() == QSettings::NoError) {
-      std::set<int> temp = m_Categories;
-      temp.erase(m_PrimaryCategory);
-      metaFile.setValue("category", QString("%1").arg(m_PrimaryCategory) + "," +
-                                        SetJoin(temp, ","));
-      metaFile.setValue("newestVersion", m_NewestVersion.canonicalString());
-      metaFile.setValue("ignoredVersion", m_IgnoredVersion.canonicalString());
-      metaFile.setValue("version", m_Version.canonicalString());
-      metaFile.setValue("installationFile", m_InstallationFile);
-      metaFile.setValue("repository", m_Repository);
-      metaFile.setValue("gameName", m_GameName);
-      metaFile.setValue("modid", m_NexusID);
-      metaFile.setValue("comments", m_Comments);
-      metaFile.setValue("notes", m_Notes);
-      metaFile.setValue("nexusDescription", m_NexusDescription);
-      metaFile.setValue("url", m_CustomURL);
-      metaFile.setValue("hasCustomURL", m_HasCustomURL);
-      metaFile.setValue("nexusFileStatus", m_NexusFileStatus);
-      metaFile.setValue("lastNexusQuery", m_LastNexusQuery.toString(Qt::ISODate));
-      metaFile.setValue("lastNexusUpdate", m_LastNexusUpdate.toString(Qt::ISODate));
-      metaFile.setValue("nexusLastModified", m_NexusLastModified.toString(Qt::ISODate));
-      metaFile.setValue("nexusCategory", m_NexusCategory);
-      metaFile.setValue("author", m_Author);
-      metaFile.setValue("uploader", m_Uploader);
-      metaFile.setValue("uploaderUrl", m_UploaderUrl);
-      metaFile.setValue("converted", m_Converted);
-      metaFile.setValue("validated", m_Validated);
-      metaFile.setValue("color", m_Color);
-      if (m_EndorsedState != EndorsedState::ENDORSED_UNKNOWN) {
-        metaFile.setValue(
-            "endorsed",
-            static_cast<std::underlying_type_t<EndorsedState>>(m_EndorsedState));
-      }
-      if (m_TrackedState != TrackedState::TRACKED_UNKNOWN) {
-        metaFile.setValue("tracked", static_cast<std::underlying_type_t<TrackedState>>(
-                                         m_TrackedState));
-      }
+  QString path;
+  std::optional<MetaSnapshot> meta;
+  {
+    QMutexLocker lock(&mutex);
+    path = modPath;
+    meta.swap(pending);
+  }
 
-      metaFile.remove("installedFiles");
-      metaFile.beginWriteArray("installedFiles");
-      int idx = 0;
-      for (auto iter = m_InstalledFileIDs.begin(); iter != m_InstalledFileIDs.end();
-           ++iter) {
-        metaFile.setArrayIndex(idx++);
-        metaFile.setValue("modid", iter->first);
-        metaFile.setValue("fileid", iter->second);
-      }
-      metaFile.endArray();
-
-      // Plugin settings:
-      metaFile.remove("Plugins");
-      metaFile.beginGroup("Plugins");
-      for (const auto& [pluginName, pluginSettings] : m_PluginSettings) {
-        metaFile.beginGroup(pluginName);
-        for (const auto& [settingName, settingValue] : pluginSettings) {
-          metaFile.setValue(settingName, settingValue);
-        }
-        metaFile.endGroup();
-      }
-      metaFile.endGroup();
-
-      metaFile.sync();  // sync needs to be called to ensure the file is created
-
-      if (metaFile.status() == QSettings::NoError) {
-        m_MetaInfoChanged = false;
-      } else {
-        log::error("failed to write {}/meta.ini: error {}", absolutePath(),
-                   metaFile.status());
-      }
-    } else {
-      log::error("failed to write {}/meta.ini: error {}", absolutePath(),
-                 metaFile.status());
+  if (meta && !write(path, *meta)) {
+    // tried again by the next save, unless newer values came meanwhile
+    QMutexLocker lock(&mutex);
+    if (!pending) {
+      pending = std::move(meta);
     }
   }
+}
+
+bool ModInfoRegular::MetaSave::write(const QString& path, const MetaSnapshot& meta)
+{
+  // only write meta data if the mod directory exists
+  if (!QFile::exists(path)) {
+    return false;
+  }
+
+  QSettings metaFile(path + "/meta.ini", QSettings::IniFormat);
+  if (metaFile.status() == QSettings::NoError) {
+    for (const auto& [key, value] : meta.values) {
+      metaFile.setValue(key, value);
+    }
+
+    metaFile.remove("installedFiles");
+    metaFile.beginWriteArray("installedFiles");
+    int idx = 0;
+    for (const auto& [modId, fileId] : meta.installedFiles) {
+      metaFile.setArrayIndex(idx++);
+      metaFile.setValue("modid", modId);
+      metaFile.setValue("fileid", fileId);
+    }
+    metaFile.endArray();
+
+    // Plugin settings:
+    metaFile.remove("Plugins");
+    metaFile.beginGroup("Plugins");
+    for (const auto& [pluginName, pluginSettings] : meta.pluginSettings) {
+      metaFile.beginGroup(pluginName);
+      for (const auto& [settingName, settingValue] : pluginSettings) {
+        metaFile.setValue(settingName, settingValue);
+      }
+      metaFile.endGroup();
+    }
+    metaFile.endGroup();
+
+    metaFile.sync();  // sync needs to be called to ensure the file is created
+  }
+
+  if (metaFile.status() != QSettings::NoError) {
+    log::error("failed to write {}/meta.ini: error {}", path, metaFile.status());
+    return false;
+  }
+  return true;
+}
+
+void ModInfoRegular::snapshotMeta()
+{
+  if (!m_MetaInfoChanged) {
+    return;
+  }
+
+  MetaSnapshot meta;
+  const auto set = [&meta](const char* key, const QVariant& value) {
+    meta.values.emplace_back(key, value);
+  };
+
+  std::set<int> temp = m_Categories;
+  temp.erase(m_PrimaryCategory);
+  set("category", QString("%1").arg(m_PrimaryCategory) + "," + SetJoin(temp, ","));
+  set("newestVersion", m_NewestVersion.canonicalString());
+  set("ignoredVersion", m_IgnoredVersion.canonicalString());
+  set("version", m_Version.canonicalString());
+  set("installationFile", m_InstallationFile);
+  set("repository", m_Repository);
+  set("gameName", m_GameName);
+  set("modid", m_NexusID);
+  set("comments", m_Comments);
+  set("notes", m_Notes);
+  set("nexusDescription", m_NexusDescription);
+  set("url", m_CustomURL);
+  set("hasCustomURL", m_HasCustomURL);
+  set("nexusFileStatus", m_NexusFileStatus);
+  set("lastNexusQuery", m_LastNexusQuery.toString(Qt::ISODate));
+  set("lastNexusUpdate", m_LastNexusUpdate.toString(Qt::ISODate));
+  set("nexusLastModified", m_NexusLastModified.toString(Qt::ISODate));
+  set("nexusCategory", m_NexusCategory);
+  set("author", m_Author);
+  set("uploader", m_Uploader);
+  set("uploaderUrl", m_UploaderUrl);
+  set("converted", m_Converted);
+  set("validated", m_Validated);
+  set("color", m_Color);
+  if (m_EndorsedState != EndorsedState::ENDORSED_UNKNOWN) {
+    set("endorsed",
+        static_cast<std::underlying_type_t<EndorsedState>>(m_EndorsedState));
+  }
+  if (m_TrackedState != TrackedState::TRACKED_UNKNOWN) {
+    set("tracked", static_cast<std::underlying_type_t<TrackedState>>(m_TrackedState));
+  }
+
+  meta.installedFiles = m_InstalledFileIDs;
+  meta.pluginSettings = m_PluginSettings;
+
+  m_MetaInfoChanged = false;
+
+  QMutexLocker lock(&m_MetaSave->mutex);
+  m_MetaSave->modPath = m_Path;
+  m_MetaSave->pending = std::move(meta);
+}
+
+void ModInfoRegular::saveMeta()
+{
+  snapshotMeta();
+  m_MetaSave->flush();
+}
+
+std::function<void()> ModInfoRegular::takeMetaWriter()
+{
+  snapshotMeta();
+
+  QMutexLocker lock(&m_MetaSave->mutex);
+  if (!m_MetaSave->pending) {
+    return {};
+  }
+  return [save = m_MetaSave] {
+    save->flush();
+  };
 }
 
 bool ModInfoRegular::updateAvailable() const
@@ -617,6 +704,9 @@ bool ModInfoRegular::setName(const QString& name)
     return false;
   }
 
+  // the write in the background, if any, is for the current folder
+  saveMeta();
+
   QString newPath =
       m_Path.mid(0).replace(m_Path.length() - m_Name.length(), m_Name.length(), name);
   QDir modDir(m_Path.mid(0, m_Path.length() - m_Name.length()));
@@ -660,6 +750,11 @@ bool ModInfoRegular::setName(const QString& name)
   } else {  // otherwise mod isn't registered yet?
     m_Name = name;
     m_Path = newPath;
+  }
+
+  {
+    QMutexLocker lock(&m_MetaSave->mutex);
+    m_MetaSave->modPath = m_Path;
   }
 
   return true;

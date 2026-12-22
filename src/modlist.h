@@ -466,7 +466,14 @@ private:
   // shown in the Size and Files columns, by mod name
   QHash<QString, DiskStat> m_DiskStats;
   // read from the disk for the mods not in the directory structure, by lower-case path
-  QHash<QString, DiskStat> m_WalkedStats;
+  struct WalkedStat
+  {
+    DiskStat stat;
+    QDateTime modified;
+    unsigned long long time;
+  };
+  static constexpr unsigned long long DiskWalkPeriod = 10 * 60 * 1000;
+  QHash<QString, WalkedStat> m_WalkedStats;
   QFuture<void> m_DiskWalk;
   std::atomic<bool> m_DiskWalkStop{false};
   bool m_DiskWalkAgain = false;

@@ -56,8 +56,30 @@ CommandLine::CommandLine() : m_command(nullptr)
       CrashDumpCommand, LaunchCommand>();
 }
 
+// the folder Mod Organizer was started from; the current one becomes its own folder
+// once the application is made
+static QString& startFolder()
+{
+  static QString folder;
+  return folder;
+}
+
+// a relative path as whoever started Mod Organizer meant it
+static QString fromStartFolder(const QString& path)
+{
+  if (path.isEmpty() || QFileInfo(path).isAbsolute() || startFolder().isEmpty()) {
+    return path;
+  }
+  const QString full = QDir(startFolder()).absoluteFilePath(path);
+  return QFileInfo::exists(full) ? full : path;
+}
+
 std::optional<int> CommandLine::process(const std::wstring& line)
 {
+  if (startFolder().isEmpty()) {
+    startFolder() = QDir::currentPath();
+  }
+
   try {
     auto args = po::split_winmain(line);
     if (!args.empty()) {
@@ -773,7 +795,7 @@ std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
 
       p.setFromExecutable(*itor);
     } else {
-      p.setFromFile(nullptr, QFileInfo(program));
+      p.setFromFile(nullptr, QFileInfo(fromStartFolder(program)));
     }
 
     if (vm().count("arguments")) {
@@ -781,7 +803,8 @@ std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
     }
 
     if (vm().count("cwd")) {
-      p.setCurrentDirectory(QString::fromStdString(vm()["cwd"].as<std::string>()));
+      p.setCurrentDirectory(
+          fromStartFolder(QString::fromStdString(vm()["cwd"].as<std::string>())));
     }
 
     p.setWaitForCompletion(ProcessRunner::ForCommandLine, UILocker::PreventExit);

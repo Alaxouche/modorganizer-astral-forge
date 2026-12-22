@@ -37,6 +37,7 @@ class QDateTime;
 
 #include <boost/function.hpp>
 
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
@@ -824,6 +825,13 @@ public:  // Methods after this do not come from IModInterface:
    * @brief Stores meta information back to disk.
    */
   virtual void saveMeta() {}
+
+  /**
+   * @brief Takes the changes not written yet, to write them on another thread.
+   *
+   * @return what writes them, without using the mod; empty if nothing changed.
+   */
+  virtual std::function<void()> takeMetaWriter() { return {}; }
 
   /**
    * @brief Sets whether this mod uses a custom url.

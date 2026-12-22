@@ -27,9 +27,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "browserdialog.h"
 #include "categories.h"
 #include "categoriesdialog.h"
+#include "collectiondownloader.h"
 #include "datatab.h"
 #include "downloadlist.h"
-#include "collectiondownloader.h"
 #include "downloadstab.h"
 #include "editexecutablesdialog.h"
 #include "envshortcut.h"
@@ -2337,11 +2337,21 @@ void MainWindow::checkBSAList()
 
 void MainWindow::saveModMetas()
 {
-  if (m_MetaSave.isFinished()) {
-    m_MetaSave = QtConcurrent::run([this]() {
-      for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
-        ModInfo::Ptr modInfo = ModInfo::getByIndex(i);
-        modInfo->saveMeta();
+  if (!m_MetaSave.isFinished()) {
+    return;
+  }
+
+  // the values are copied here, only the files are written on the other thread
+  std::vector<std::function<void()>> writers;
+  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+    if (auto writer = ModInfo::getByIndex(i)->takeMetaWriter()) {
+      writers.push_back(std::move(writer));
+    }
+  }
+  if (!writers.empty()) {
+    m_MetaSave = QtConcurrent::run([writers = std::move(writers)] {
+      for (const auto& write : writers) {
+        write();
       }
     });
   }

@@ -910,7 +910,14 @@ bool DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
     reportError(tr("failed to download %1: could not open output file: %2")
                     .arg(reply->url().toString())
                     .arg(newDownload->m_Output.fileName()));
-    if (!resume) {
+    // nothing reads the reply
+    reply->disconnect(this);
+    newDownload->m_Reply = nullptr;
+    if (resume) {
+      reply->abort();
+      reply->deleteLater();
+      setState(newDownload, STATE_ERROR);
+    } else {
       cancelPendingDownload(newDownload, reply);
     }
     return false;

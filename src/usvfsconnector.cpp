@@ -903,6 +903,9 @@ void UsvfsConnector::updateParams(MOBase::log::Levels logLevel,
 {
   using namespace std::chrono;
 
+  // a build ahead may run on another thread with the parameters of before
+  std::scoped_lock lock(m_BuildMutex);
+
   // skipped suffixes and folders change what a build links
   forgetLastMapping();
 

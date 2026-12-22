@@ -1066,6 +1066,7 @@ InstallationResult InstallationManager::install(const QString& fileName,
               installerCustom->isArchiveSupported(fileName)))) {
           std::set<QString> installerExt = installerCustom->supportedExtensions();
           if (installerExt.find(fileInfo.suffix()) != installerExt.end()) {
+            const QDateTime started = QDateTime::currentDateTime();
             installResult.m_result =
                 installerCustom->install(modName, gameName, fileName, version, modID);
             unsigned int idx = ModInfo::getIndex(modName);
@@ -1080,7 +1081,8 @@ InstallationResult InstallationManager::install(const QString& fileName,
                 const QStringList skipped = pointlessfiles::pruneFolder(
                     info->absolutePath(),
                     pointlessfiles::current(
-                        Settings::instance().interface().pointlessPatterns()));
+                        Settings::instance().interface().pointlessPatterns()),
+                    started);
                 if (!skipped.isEmpty()) {
                   log::info("deleted {} file(s) no game reads: {}", skipped.size(),
                             skipped.join(", "));
