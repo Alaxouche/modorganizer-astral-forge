@@ -302,6 +302,20 @@ private:  // private functions
   QColor markerColor(const QModelIndex& index) const;
   QColor computeMarkerColor(const QModelIndex& index, unsigned int modIndex) const;
 
+  // everything below an index of the view, nested separators and what they hold
+  // included; the column is the one of the index
+  //
+  QModelIndexList indexesInside(const QModelIndex& index) const;
+
+  // whether the row is drawn at the left edge of its separator rather than indented in
+  // it: the mods are, the separators inside others are not
+  //
+  bool isUnindented(const QModelIndex& index) const;
+
+  // selects or deselects everything in a separator, as the separator is
+  //
+  void selectInside(const QModelIndex& index);
+
   // retrieve the mod flags for the given index
   //
   std::vector<ModInfo::EFlag> modFlags(const QModelIndex& index,

@@ -33,6 +33,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "categories.h"
 #include "categoriesdialog.h"
 #include "collectiondownloader.h"
+#include "collectionexport.h"
+#include "conflictmapdialog.h"
 #include "datatab.h"
 #include "downloadlist.h"
 #include "downloadstab.h"
@@ -44,6 +46,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "filedialogmemory.h"
 #include "filterlist.h"
 #include "guessedvalue.h"
+#include "hometab.h"
 #include "imodinterface.h"
 #include "installationmanager.h"
 #include "instancemanager.h"
@@ -318,6 +321,13 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
       VfsActivityDialog dialog(m_OrganizerCore, this);
       dialog.exec();
     });
+    auto* conflictMap = new QAction(tr("Conflict map..."), ui->menuTools);
+    connect(conflictMap, &QAction::triggered, this, &MainWindow::showConflictMap);
+    auto* exportList =
+        new QAction(tr("Export the list as a collection..."), ui->menuTools);
+    connect(exportList, &QAction::triggered, this, &MainWindow::exportCollection);
+    ui->menuTools->insertAction(before, conflictMap);
+    ui->menuTools->insertAction(before, exportList);
     ui->menuTools->insertAction(before, sortOverwrite);
     ui->menuTools->insertAction(before, cleanDownloads);
     ui->menuTools->insertAction(before, vfsActivity);
@@ -419,6 +429,8 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
           [this](const QString& name) {
             ui->modList->selectMod(name);
           });
+
+  setupHomeTab();
 
   m_MainTabs = new MainTabs(ui->tabWidget, settings);
   m_MainTabs->apply();
@@ -708,6 +720,7 @@ void MainWindow::resetActionIcons()
 MainWindow::~MainWindow()
 {
   try {
+    stopProblemsChecks();
     cleanup();
 
     m_OrganizerCore.setBeforePluginListRefresh({});
@@ -1020,6 +1033,9 @@ void MainWindow::updateProblemsButton()
   const char* DefaultIconName = ":/MO/gui/warning";
 
   const std::size_t numProblems = m_NumberOfProblems;
+  if (m_HomeTab != nullptr) {
+    m_HomeTab->setNotifications(numProblems);
+  }
 
   // original icon without a count painted on it
   const QIcon original = m_originalNotificationIcon.isNull()
@@ -1107,10 +1123,48 @@ bool MainWindow::errorReported(QString& logFile)
 
 QFuture<void> MainWindow::checkForProblemsAsync()
 {
+  std::erase_if(m_OlderProblemsChecks, [](const auto& check) {
+    return check.isFinished();
+  });
+  if (m_ProblemsCheck.isRunning()) {
+    m_OlderProblemsChecks.push_back(m_ProblemsCheck);
+  }
+
   m_ProblemsCheck = QtConcurrent::run([this]() {
     checkForProblemsImpl();
   });
   return m_ProblemsCheck;
+}
+
+// The window, the plugins and the file structure are destroyed after this: a check
+// still running would use them and crash. It ends after the plugin it is at. The wait
+// is bounded: a plugin that never answers must not keep the process alive with no
+// window.
+void MainWindow::stopProblemsChecks()
+{
+  m_UpdateProblemsTimer.stop();
+  m_StopProblemsChecks = true;
+
+  QElapsedTimer timer;
+  timer.start();
+  m_OlderProblemsChecks.push_back(m_ProblemsCheck);
+  const auto running = [&] {
+    return std::any_of(m_OlderProblemsChecks.begin(), m_OlderProblemsChecks.end(),
+                       [](const auto& check) {
+                         return check.isRunning();
+                       });
+  };
+  while (running() && timer.elapsed() < 20000) {
+    QThread::msleep(2);
+  }
+
+  if (running()) {
+    log::warn("a diagnose plugin still runs after {} ms, exiting anyway",
+              timer.elapsed());
+  } else if (timer.elapsed() > 100) {
+    log::debug("waited {} ms for the check of the diagnose plugins to end",
+               timer.elapsed());
+  }
 }
 
 // The diagnose plugins run on a pool thread and read the plugin list, which a refresh
@@ -1144,11 +1198,14 @@ void MainWindow::checkForProblemsImpl()
   std::scoped_lock lk(m_CheckForProblemsMutex);
 
   // another thread might already have checked while this one was waiting on the lock
-  if (m_ProblemsCheckRequired) {
+  if (m_ProblemsCheckRequired && !m_StopProblemsChecks) {
     m_ProblemsCheckRequired = false;
     TimeThis tt("MainWindow::checkForProblemsImpl()");
     size_t numProblems = 0;
     for (QObject* pluginObj : m_PluginContainer.plugins<QObject>()) {
+      if (m_StopProblemsChecks) {
+        return;
+      }
       IPlugin* plugin = qobject_cast<IPlugin*>(pluginObj);
       if (plugin == nullptr || m_PluginContainer.isEnabled(plugin)) {
         IPluginDiagnose* diagnose = qobject_cast<IPluginDiagnose*>(pluginObj);
@@ -2551,6 +2608,8 @@ void MainWindow::on_tabWidget_currentChanged(int index)
     m_SavesTab->refreshSaveList();
   } else if (m_SkseLogsTab != nullptr && currentWidget == m_SkseLogsTab) {
     m_SkseLogsTab->activated();
+  } else if (currentWidget == m_HomeTab) {
+    m_HomeTab->activated();
   } else if (currentWidget == m_UpdatesTab) {
     m_UpdatesTab->activated();
   } else if (currentWidget == m_OverwriteTab) {
@@ -3238,6 +3297,59 @@ CollectionDownloader* MainWindow::collectionDownloader()
     m_CollectionDownloader = new CollectionDownloader(m_OrganizerCore, this);
   }
   return m_CollectionDownloader;
+}
+
+void MainWindow::setupHomeTab()
+{
+  m_HomeTab = new HomeTab(m_OrganizerCore, ui->tabWidget);
+  ui->tabWidget->insertTab(0, m_HomeTab, tr("Home"));
+
+  connect(m_HomeTab, &HomeTab::showPlugins, this, [this] {
+    ui->tabWidget->setCurrentWidget(ui->espTab);
+  });
+  connect(m_HomeTab, &HomeTab::showUpdates, this, [this] {
+    ui->tabWidget->setCurrentWidget(m_UpdatesTab);
+  });
+  connect(m_HomeTab, &HomeTab::showDownloads, this, [this] {
+    ui->tabWidget->setCurrentWidget(ui->downloadTab);
+  });
+  connect(m_HomeTab, &HomeTab::showNotifications, ui->actionNotifications,
+          &QAction::trigger);
+  connect(m_HomeTab, &HomeTab::showCrashes, this, [this] {
+    if (m_SkseLogsTab != nullptr) {
+      m_SkseLogsTab->showCrashes();
+    }
+  });
+  connect(m_HomeTab, &HomeTab::showConflicts, this, &MainWindow::showConflictMap);
+  connect(m_HomeTab, &HomeTab::exportCollection, this, &MainWindow::exportCollection);
+}
+
+void MainWindow::showConflictMap()
+{
+  ConflictMapDialog dialog(m_OrganizerCore, this);
+  bool changed = false;
+  QString selected;
+  connect(&dialog, &ConflictMapDialog::originModified, this, [&](int id) {
+    changed = true;
+    originModified(id);
+  });
+  connect(&dialog, &ConflictMapDialog::goToMod, this, [&](const QString& name) {
+    selected = name;
+    dialog.accept();
+  });
+  dialog.exec();
+  if (changed) {
+    m_OrganizerCore.refreshDirectoryStructure();
+  }
+  if (!selected.isEmpty()) {
+    ui->modList->selectMod(selected);
+  }
+}
+
+void MainWindow::exportCollection()
+{
+  CollectionExportDialog dialog(m_OrganizerCore, this);
+  dialog.exec();
 }
 
 void MainWindow::on_actionCollections_triggered()

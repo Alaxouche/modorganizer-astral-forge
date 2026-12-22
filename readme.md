@@ -80,6 +80,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **Download folder.** A refresh no longer parses every `.meta` file of the download folder. What a `.meta` file holds is kept, keyed by the write time and size the folder listing already gives (about 1 s saved for 4,700 downloads). With hidden downloads shown, the parsed versions and creation times are kept too.
 - **Mod `meta.ini` files.** A full refresh no longer parses every `meta.ini`. What a file holds is kept for as long as its write time and size stay the same (about 1.5 s saved for 3,900 mods). QSettings stays the only reader of the file.
 - **Plugin headers.** A forced refresh no longer opens every plugin. What the headers hold is kept for as long as the directory structure shows the same time for the file. This took 5.5 s for 3,500 plugins after a while of inactivity. ESP::File stays the only parser.
+- **Unchanged mods.** A refresh reads again only the mods that changed. The listing of each mod folder is kept in memory in a compact form with the write time of every folder in it; when those times are the same, the folder is not listed again (NTFS and ReFS only, where adding, removing or renaming a file changes the time of its folder). The time and size of the plugins are asked again each time. A folder changed less than two seconds before it was read is not trusted. The mods whose `meta.ini` did not change are kept instead of being made again. On a copy of a list of 3,950 mods and 380,000 files, a forced refresh went from 1.8 s to 0.65 s (five refreshes each), and the processor time of the whole session from 109 s to 69 s. Known limit: when a program rewrites a file in place, other than a plugin, the size shown for it can stay the old one until the next start.
 - **First refresh.** The `.meta` and `meta.ini` files are read on `refresh_thread_count` threads instead of one at a time on the UI thread (3 to 6 s saved).
 - **Startup prefetch.** While the Python plugins load, another thread reads the `meta.ini` files, the `.meta` files and the plugins, so the first refresh finds them in its caches and in the system cache. It first reads the files of the Python runtime and the `.py`, `.pyc` and `.pyd` files of the plugins, which the imports then find in memory after a cold boot. The Python plugins themselves still load one after the other on the UI thread: the interpreter has one lock, and the Qt objects they create belong to that thread, so they cannot load in parallel or later without changing `plugin_python.dll`.
 - **Thread pools.** The pools polled with a 1 ms sleep, which lasts up to 15.6 ms on Windows. They now wait until a thread is freed. A refresh went from about 6.2 s to 1.5 s.
@@ -108,6 +109,8 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **INI tweaks.** `initweaks.ini` is rebuilt at every launch, and each mod's `meta.ini` was parsed again for its tweaks (2 to 5 s per launch). The tweaks now come from the `meta.ini` cache.
 - **Responsiveness.** The window keeps processing events every 50 ms while the VFS is linked, instead of every 10 mappings.
 - **Before launching.** A program of the game folder (the game, its launchers, the script extender loader) is not started without a question when enabled plugins need a master that is missing or disabled, or when `usvfs_stats.enable` (the usvfs hook counters, which slow the game) is next to the exe.
+- **VFS kept on disk.** With usvfs astral-forge.19, the VFS tree is written to `vfs-tree.bin` in the cache folder 45 s after a refresh, by a thread with the lowest disk and processor priority. The next session reads it instead of building it, once every folder it was built from is checked to be unchanged. On the same copy, the VFS is ready 0.3 s after the first refresh instead of 4.2 s; the file takes 38 MB. It is not written when less than 2 GB is free, and `MO2_NO_VFS_CACHE=1` turns it off.
+- **Quiet while a program runs.** 20 s after a program starts in the VFS, if Mod Organizer is not the active window, its memory becomes the first Windows takes back and its threads run in efficiency mode. Clicking the window or the end of the program undoes it.
 
 ### Status bar and tools
 
@@ -121,8 +124,9 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **Refresh after an installation.** Only the installed mod, new folders, foreign mods and overwrite are read again, instead of every mod (1.8-2.9 s on the UI thread).
 - **Replacing a mod.** The old folder is moved at once into `mo2-deleting`, next to the mods folder, and deleted on another thread. A large mod took 3.7 s on the UI thread.
 - **Silent extraction.** It runs on a pool thread while the window keeps painting. Before, `QFuture::waitForFinished` ran it on the UI thread (11 s for one installer).
-- **Many small files.** A mod of 1,000 files or more, 1 MiB each or less on average, is extracted by four readers of the archive at once, each with a share of the files: its time goes into creating the files (about 1 ms each with an antivirus), which then overlaps. 30,000 files of 3 KB: 25-35 s to 11 s from a zip, 31-34 s to 13 s from a solid 7z. Other archives, and archives that cannot be opened a second time, are extracted once as before.
 - **`meta.ini` writes.** Plugin settings, Nexus dates and file status no longer write `meta.ini` at once (each write syncs the file to disk). The mod is marked changed and the periodic save writes it within 5 s.
+- **Archives read by several readers.** A zip of 32 MB or more, or any archive of 300 files or more of less than 1 MiB on average, is extracted by four readers of the archive at once, six for a zip on a processor of 8 threads or more. Each has a contiguous share of the files, by size and number, so that a solid archive is not decoded further than needed. With four readers, a zip of 24 files of 12 MB took 0.4 s instead of 1.3 s, and one of 4,000 small files 1.6 s instead of 3.6 s. Installers that extract silently (FOMOD) use it too. A 7z of large files is read once, as before: several readers would each decode it.
+- **Backup of a replaced mod.** It is copied on a pool thread, with a progress window, instead of freezing the main window.
 
 ### Memory
 
@@ -144,6 +148,9 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **Removing mods.** Delete, or Remove in the context menu, sends the mods to the Recycle Bin without a confirmation. Holding Shift deletes them permanently, as in the Windows Explorer.
 - **Drag and drop between windows.** Mods and downloads dragged from one Mod Organizer window to another carry their paths, not only their rows. Dropped downloads are installed one after the other in the other instance; dropped mods are copied there, with a progress window, at the drop position and with their enabled state. Mods with a name the other instance already has are skipped and listed. A drag from an official build, which only carries rows (read by the other window as its own rows, which installed the wrong file), is refused.
 - **Undo moves.** Ctrl+Z, or "Undo last move" in the context menu, puts the mods of the last move made in the list (drag and drop, send to, Ctrl+Up/Down) back where they were, up to 50 moves back. Moves made by plugins are not undone; changing profile clears the moves.
+- **Separators inside separators.** A separator can be moved into the one above it with Ctrl+Right, out of it with Ctrl+Left, by drag and drop or from its context menu, which also creates a separator inside another. The level is stored as `separatorLevel` in the `meta.ini` of the separator. `modlist.txt` does not change, so another Mod Organizer reads the same list with the separators side by side.
+- **Conflict map.** Tools > "Conflict map..." lists the pairs of mods that overwrite each other, with the files of each pair, filters by name and type, and every mod that has a file. "Make this mod win" hides the file in the mods above the chosen one (`.mohidden`, as the Conflicts tab does), so the order of the mods does not change; "Show the hidden files again" undoes it. The table can be exported to CSV.
+- **Export as a collection.** Tools > "Export the list as a collection..." writes a zip with a `collection.json` in the format of the Vortex collections: the mods from Nexus with their exact file, the mods from another site as links, the order of the mods as conflict rules, and the active plugins. It holds no mod files. The options chosen in installers are not in it. "Open a file..." in the Collection Downloader reads such a file. Installing it with Vortex has not been tested.
 
 ### Downloads
 
@@ -161,6 +168,7 @@ Times are from the 3,600 mod list unless stated otherwise.
 - **SKSE logs tab.** The script extender logs as cards: name, time, owning mod or crash cause, error and warning counts. Filters: last game session, problems, crashes and freezes, all. A crash log shows the exception and the first module of the call stack with its mod. The viewer colors problem lines, marks them on the scroll bar, steps between them with F8 and Shift+F8, searches with Ctrl+F and follows a log being written. Optional: a report after a game session, and a clean-up of logs left by plugins that are no longer installed.
 - **Updates tab.** The mods behind their Nexus version, from the cached Nexus data, with age filters, visit, show in mod list and ignore.
 - **Overwrite tab.** The files in overwrite grouped by origin. A group can be moved to a new mod or deleted.
+- **Home tab.** Cards with the active mods, what is left of the plugin limit, the mods behind their Nexus version, the notifications, the last crashes and the free space of the drives. The folders are read on a pool thread, only when the tab is shown.
 
 ### Installation
 
@@ -201,6 +209,7 @@ Settings > Theme turns the themed title bars and dialog buttons off.
 - **Overwrite sorted by program.** It asks before files of existing mods are replaced.
 - **`meta.ini` writes.** Their content is taken on the UI thread and only the file is written on the pool; a mod renamed meanwhile keeps its changes.
 - **Sizes of disabled mods.** Their folders are walked again only when they changed or after 10 minutes, not at each refresh.
+- **Crash on exit.** Closing Mod Organizer while the check of the diagnose plugins (notifications) still ran on its thread, as in the seconds after a refresh, used freed plugins and crashed. The check now stops at the plugin it is at, and the exit waits for it.
 - **Launching.** A refresh that ends while a program is being launched no longer starts another build of the VFS before the program has started. The files of a program started right after another ended are listed for the read ahead too. The program of `ModOrganizer.exe run` given by a relative path is looked for in the folder the command was typed in.
 - **Downloads whose file cannot be created.** The entry no longer stays pending, so the same link can be tried again.
 - **Collection Downloader.** An installer closed with Cancel no longer opens again in a loop when files install once downloaded. The window redraws only the rows that change, does nothing while hidden and idle, and opens only web links.
@@ -262,12 +271,17 @@ These are for testing and troubleshooting. None is needed in normal use.
 | `MO2_VFS_NO_LISTING` | link the VFS from disk, without the listings of the walk |
 | `MO2_VFS_NO_RESERVE` | do not size the VFS tree before linking |
 | `MO2_NO_VFS_PREBUILD` | do not build the VFS ahead of a launch |
+| `MO2_NO_VFS_CACHE` | do not keep the VFS tree on disk between two sessions |
+| `MO2_VFS_CACHE_DELAY` | seconds between a refresh and the writing of the VFS tree (45) |
 | `MO2_NO_VFS_PREFETCH` | do not list the files a program reads in the VFS nor read them ahead at its next launch |
 | `MO2_VFS_REUSE_IGNORE_OTHERS` | ignore other Mod Organizers in the VFS reuse check (for test copies with their own VFS name) |
 | `MO2_VERIFY_VFS_REUSE=1` | build a new tree at each reuse and compare it with the reused one |
 | `MO2_VERIFY_VFS_LISTING=1` | link everything from disk again and compare the trees |
 | `MO2_VERIFY_INSTALL_REFRESH=1` | compare the partial refresh after an installation with a full one |
 | `MO2_VERIFY_TOGGLE_SORT=1` | compare the partial sort after a toggle with a full one |
+| `MO2_NO_REFRESH_CACHE` | list every mod folder again at each refresh |
+| `MO2_VERIFY_REFRESH_CACHE=1` | compare the kept listings with the folders at each refresh |
+| `MO2_NO_KEPT_MODS` | make every mod again at each full refresh |
 | `MO2_VERIFY_META_CACHE` | compare the cached `.meta`, `meta.ini` and plugin header data with a fresh parse |
 | `MO2_HEAP_REPORT` | log the use of every heap over 1 MB, five seconds after each refresh |
 

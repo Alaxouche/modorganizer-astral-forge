@@ -1418,17 +1418,55 @@ void SkseLogsTab::hideEvent(QHideEvent* e)
 
 QStringList SkseLogsTab::folders() const
 {
+  return folders(m_core);
+}
+
+std::vector<SkseLogsTab::Crash> SkseLogsTab::recentCrashes(const QStringList& folders,
+                                                           const QString& gameBinary,
+                                                           int count)
+{
+  std::vector<Crash> crashes;
+  for (const QString& folder : folders) {
+    const QDir dir(folder);
+    QDirIterator it(folder, {"*.log"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      const QString path = it.next();
+      if (isCrashLog(dir.relativeFilePath(path))) {
+        crashes.push_back({path, it.fileInfo().lastModified(), {}});
+      }
+    }
+  }
+  std::sort(crashes.begin(), crashes.end(), [](const Crash& a, const Crash& b) {
+    return a.time > b.time;
+  });
+  if (static_cast<int>(crashes.size()) > count) {
+    crashes.resize(count);
+  }
+  for (Crash& crash : crashes) {
+    QFile file(crash.path);
+    if (file.open(QIODevice::ReadOnly)) {
+      QString module;
+      crash.summary =
+          crashSummary(QString::fromUtf8(file.read(256 * 1024)), gameBinary, &module);
+    }
+  }
+  return crashes;
+}
+
+QStringList SkseLogsTab::folders(OrganizerCore& core)
+{
   QStringList out;
-  if (m_extender.isEmpty() || !m_core.managedGame()) {
+  const QString extender = extenderName(core);
+  if (extender.isEmpty() || !core.managedGame()) {
     return out;
   }
 
-  const QDir docs = m_core.managedGame()->documentsDirectory();
-  out.append(docs.absoluteFilePath(m_extender));
+  const QDir docs = core.managedGame()->documentsDirectory();
+  out.append(docs.absoluteFilePath(extender));
 
   // some plugins build the folder from the name of the game's ini (My Games\Skyrim.INI)
   const QString misplaced =
-      QDir::cleanPath(docs.absoluteFilePath("../Skyrim.INI/" + m_extender));
+      QDir::cleanPath(docs.absoluteFilePath("../Skyrim.INI/" + extender));
   if (QFileInfo(misplaced).isDir()) {
     out.append(misplaced);
   }

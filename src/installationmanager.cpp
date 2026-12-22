@@ -48,9 +48,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QInputDialog>
 #include <QLibrary>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
 #include <QTextDocument>
+#include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 #include <thread>
 
@@ -138,19 +140,59 @@ void InstallationManager::queryPassword()
                                      tr("Password"), QLineEdit::Password);
 }
 
-std::optional<bool> InstallationManager::extractInParallel(const QString& extractPath,
-                                                           const QString& title)
+namespace
 {
-  // A mod of many small files spends its extraction creating them (about 1 ms each
-  // with an antivirus), one after the other. Several readers of the archive, each with
-  // a share of the files, overlap that: 30,000 files of 3 KB took 25 to 35 s with one
-  // reader and 11 to 13 s with four, from a zip or a solid 7z. Big files gain nothing
-  // (each reader of a solid archive decodes it all), so they are read once as before.
-  constexpr std::size_t minFiles = 1000;
-  constexpr uint64_t maxAverage  = 1024 * 1024;
-  constexpr std::size_t readers  = 4;
+// whether the file is a zip, by its first bytes: its name may say otherwise
+bool isZip(const QString& path)
+{
+  QFile file(path);
+  return file.open(QIODevice::ReadOnly) && file.read(4) == QByteArray("PK\x03\x04", 4);
+}
 
-  if (m_ArchivePath.isEmpty() || std::thread::hardware_concurrency() < readers) {
+// copies a mod on another thread: the window was frozen until the last file of a large
+// one was copied
+bool copyInBackground(const QString& from, const QString& to, QWidget* parent)
+{
+  QProgressDialog progress(QObject::tr("Making a backup of the mod"), QString(), 0, 0,
+                           parent);
+  progress.setWindowModality(Qt::WindowModal);
+  progress.setMinimumDuration(300);
+
+  QFutureWatcher<bool> watcher;
+  QEventLoop loop;
+  QObject::connect(&watcher, &QFutureWatcher<bool>::finished, &loop, &QEventLoop::quit);
+  watcher.setFuture(QtConcurrent::run([from, to] {
+    return copyDir(from, to, false);
+  }));
+
+  QTimer::singleShot(300, &loop, [&progress] {
+    progress.show();
+  });
+  loop.exec(QEventLoop::ExcludeUserInputEvents);
+  return watcher.result();
+}
+
+}  // namespace
+
+std::optional<bool> InstallationManager::extractInParallel(const QString& extractPath,
+                                                           const QString& title,
+                                                           bool silent)
+{
+  // Creating a file takes about 1 ms with an antivirus, one after the other, and a zip
+  // is decoded by one thread: several readers of the archive, each with a share of the
+  // files, overlap both. With four, a zip took a half to a third of the time whatever
+  // the size of its files, and six took a quarter less again; a solid 7z of 4,000 small
+  // files took a third with four.
+  // Each reader of a solid archive decodes all that comes before its files: a 7z of big
+  // files gains nothing and is read once.
+  constexpr std::size_t minFiles   = 300;
+  constexpr uint64_t maxAverage    = 1024 * 1024;
+  constexpr std::size_t minZipSize = 32 * 1024 * 1024;
+  constexpr std::size_t minReaders = 4;
+  constexpr std::size_t maxReaders = 6;
+
+  const unsigned int threadCount = std::thread::hardware_concurrency();
+  if (m_ArchivePath.isEmpty() || threadCount < minReaders) {
     return std::nullopt;
   }
 
@@ -163,9 +205,18 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
       bytes += files[i]->getSize();
     }
   }
-  if (wanted.size() < minFiles || bytes / wanted.size() >= maxAverage) {
+  if (wanted.size() < maxReaders) {
     return std::nullopt;
   }
+
+  const bool zip = isZip(m_ArchivePath);
+  const bool manySmall =
+      wanted.size() >= minFiles && bytes / wanted.size() < maxAverage;
+  if (!manySmall && (bytes < minZipSize || !zip)) {
+    return std::nullopt;
+  }
+  // more readers of a 7z would only decode more of it, and hold more dictionaries
+  const std::size_t readers = zip && threadCount >= 8 ? maxReaders : minReaders;
 
   std::vector<std::unique_ptr<Archive>> parts;
   for (std::size_t k = 0; k < readers; ++k) {
@@ -183,7 +234,7 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
     parts.push_back(std::move(part));
   }
 
-  // the folders go to the first reader, the files to each in turn
+  // the folders go to the first reader
   for (std::size_t i = 0; i < files.size(); ++i) {
     if (files[i]->isDirectory()) {
       for (const auto& p : files[i]->getOutputFilePaths()) {
@@ -191,40 +242,62 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
       }
     }
   }
-  for (std::size_t n = 0; n < wanted.size(); ++n) {
-    const std::size_t i = wanted[n];
+  // contiguous shares, so that a reader does not decode what is after its last file,
+  // nor the blocks without a file for it; a file costs its creation and its bytes
+  const auto cost = [&](std::size_t i) {
+    return 300'000 + files[i]->getSize();
+  };
+  uint64_t total = 0, before = 0;
+  for (const std::size_t i : wanted) {
+    total += cost(i);
+  }
+  for (const std::size_t i : wanted) {
+    const auto k = std::min<std::size_t>(readers - 1, before * readers / total);
+    before += cost(i);
     for (const auto& p : files[i]->getOutputFilePaths()) {
-      parts[n % readers]->getFileList()[i]->addOutputFilePath(p);
+      parts[k]->getFileList()[i]->addOutputFilePath(p);
     }
+  }
+  // extract() does it for the archive it is called on: left there, the paths would be
+  // written again, or twice, by the next extraction of this archive
+  for (const auto& file : files) {
+    file->clearOutputFilePaths();
   }
 
   log::debug("extracting {} files ({} MB) with {} readers of the archive",
              wanted.size(), bytes / (1024 * 1024), readers);
 
-  QProgressDialog* progress = new QProgressDialog(m_ParentWidget);
+  QProgressDialog* progress = silent ? nullptr : new QProgressDialog(m_ParentWidget);
   ON_BLOCK_EXIT([=]() {
+    if (progress == nullptr) {
+      return;
+    }
     progress->cancel();
     progress->hide();
     progress->deleteLater();
   });
-  progress->setWindowFlags(progress->windowFlags() &
-                           (~Qt::WindowContextHelpButtonHint));
-  if (!title.isEmpty()) {
-    progress->setWindowTitle(title);
+  if (progress != nullptr) {
+    progress->setWindowFlags(progress->windowFlags() &
+                             (~Qt::WindowContextHelpButtonHint));
+    if (!title.isEmpty()) {
+      progress->setWindowTitle(title);
+    }
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setFixedSize(600, 100);
+    progress->setAutoReset(false);
   }
-  progress->setWindowModality(Qt::WindowModal);
-  progress->setFixedSize(600, 100);
-  progress->setAutoReset(false);
 
   std::mutex mutex;
   QString errorMessage, currentFileName;
-  std::array<std::atomic<int>, readers> percent{};
+  std::array<std::atomic<int>, maxReaders> percent{};
   std::atomic<std::size_t> finished{0};
 
+  // Archive::cancel() may only be called while extract() runs, as it uses an object
+  // that extract() creates and deletes: each reader cancels itself, from its own
+  // callbacks
+  std::atomic<bool> cancelled{false};
   auto cancelAll = [&] {
-    for (auto& part : parts) {
-      part->cancel();
-    }
+    cancelled = true;
   };
 
   // at most one wake-up of the loop every 30 ms: one per file filled the event queue
@@ -242,22 +315,31 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
   QEventLoop loop;
   connect(this, &InstallationManager::progressUpdate, &loop, &QEventLoop::wakeUp,
           Qt::QueuedConnection);
-  connect(progress, &QProgressDialog::canceled, [&] {
-    cancelAll();
-  });
+  if (progress != nullptr) {
+    connect(progress, &QProgressDialog::canceled, [&] {
+      cancelAll();
+    });
+  }
 
   std::vector<std::thread> threads;
-  std::array<bool, readers> ok{};
+  std::array<bool, maxReaders> ok{};
+  std::array<bool, maxReaders> skipped{};
   for (std::size_t k = 0; k < readers; ++k) {
     threads.emplace_back([&, k] {
       Archive::ProgressCallback onProgress = [&, k](auto type, uint64_t current,
                                                     uint64_t total) {
+        if (cancelled) {
+          parts[k]->cancel();
+        }
         if (type == Archive::ProgressType::EXTRACTION && total != 0) {
           percent[k] = static_cast<int>(100 * current / total);
           wake(false);
         }
       };
-      Archive::FileChangeCallback onFile = [&](auto type, std::wstring const& file) {
+      Archive::FileChangeCallback onFile = [&, k](auto type, std::wstring const& file) {
+        if (cancelled) {
+          parts[k]->cancel();
+        }
         if (type == Archive::FileChangeType::EXTRACTION_START) {
           {
             std::scoped_lock guard(mutex);
@@ -274,8 +356,9 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
         cancelAll();
       };
 
-      ok[k] =
-          parts[k]->extract(extractPath.toStdWString(), onProgress, onFile, onError);
+      skipped[k] = cancelled;
+      ok[k] = !skipped[k] && parts[k]->extract(extractPath.toStdWString(), onProgress,
+                                               onFile, onError);
       if (!ok[k]) {
         cancelAll();
       }
@@ -284,10 +367,19 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
     });
   }
 
-  progress->setModal(true);
-  progress->show();
+  if (progress != nullptr) {
+    progress->setModal(true);
+    progress->show();
+  }
 
   while (finished < readers) {
+    if (progress == nullptr) {
+      // the window keeps painting; clicks and keys wait, as no one should act in the
+      // middle of an installer
+      loop.processEvents(QEventLoop::ExcludeUserInputEvents |
+                         QEventLoop::WaitForMoreEvents);
+      continue;
+    }
     loop.processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents);
 
     int total = 0;
@@ -313,9 +405,11 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
   for (auto& t : threads) {
     t.join();
   }
-  progress->hide();
+  if (progress != nullptr) {
+    progress->hide();
+  }
 
-  if (std::all_of(ok.begin(), ok.end(), [](bool b) {
+  if (std::all_of(ok.begin(), ok.begin() + readers, [](bool b) {
         return b;
       })) {
     return true;
@@ -325,13 +419,14 @@ std::optional<bool> InstallationManager::extractInParallel(const QString& extrac
     throw MyException(tr("Extraction failed: %1").arg(errorMessage));
   }
   for (std::size_t k = 0; k < readers; ++k) {
-    if (!ok[k] && parts[k]->getLastError() != Archive::Error::ERROR_EXTRACT_CANCELLED) {
+    if (!ok[k] && !skipped[k] &&
+        parts[k]->getLastError() != Archive::Error::ERROR_EXTRACT_CANCELLED) {
       throw MyException(
           tr("Extraction failed: %1").arg(static_cast<int>(parts[k]->getLastError())));
     }
   }
 
-  // cancelled
+  m_ParallelCancelled = true;
   return false;
 }
 
@@ -339,6 +434,7 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
                                        bool showFilenames, bool silent)
 {
   TimeThis tt("InstallationManager::extractFiles");
+  m_ParallelCancelled = false;
 
   // Callback for errors:
   QString errorMessage;
@@ -347,11 +443,9 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     errorMessage = QString::fromStdWString(message);
   };
 
-  // a mod of many small files, extracted by several readers at once
-  if (!silent) {
-    if (const auto r = extractInParallel(extractPath, title)) {
-      return *r;
-    }
+  // many small files or a large zip, extracted by several readers at once
+  if (const auto r = extractInParallel(extractPath, title, silent)) {
+    return *r;
   }
 
   // The future that will hold the result:
@@ -416,25 +510,38 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     int currentProgress = 0;
     QString currentFileName;
 
+    // at most one wake-up of the loop every 30 ms, as with several readers: one for
+    // each block and file kept the UI thread busy for the whole extraction
+    QElapsedTimer clock;
+    clock.start();
+    std::atomic<qint64> lastWake{-1000};
+    auto wake = [&] {
+      const qint64 now = clock.elapsed();
+      qint64 last      = lastWake.load();
+      if (now - last >= 30 && lastWake.compare_exchange_strong(last, now)) {
+        emit progressUpdate();
+      }
+    };
+
     // The callbacks:
-    auto progressCallback = [this, &currentProgress, &mutex](
+    auto progressCallback = [&wake, &currentProgress, &mutex](
                                 auto progressType, uint64_t current, uint64_t total) {
-      if (progressType == Archive::ProgressType::EXTRACTION) {
+      if (progressType == Archive::ProgressType::EXTRACTION && total != 0) {
         {
           std::scoped_lock guard(mutex);
           currentProgress = static_cast<int>(100 * current / total);
         }
-        emit progressUpdate();
+        wake();
       }
     };
     Archive::FileChangeCallback fileChangeCallback =
-        [this, &currentFileName, &mutex](auto changeType, std::wstring const& file) {
+        [&wake, &currentFileName, &mutex](auto changeType, std::wstring const& file) {
           if (changeType == Archive::FileChangeType::EXTRACTION_START) {
             {
               std::scoped_lock guard(mutex);
               currentFileName = QString::fromStdWString(file);
             }
-            emit progressUpdate();
+            wake();
           }
         };
 
@@ -453,12 +560,21 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
 
     while (!futureWatcher.isFinished()) {
       loop.processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents);
-      std::scoped_lock guard(mutex);
-      if (currentProgress != installationProgress->value()) {
-        installationProgress->setValue(currentProgress);
+      int percent;
+      QString name;
+      {
+        std::scoped_lock guard(mutex);
+        percent = currentProgress;
+        name    = currentFileName;
       }
-      if (currentFileName != installationProgress->labelText()) {
-        installationProgress->setLabelText(currentFileName);
+
+      // the lock is not held here: a modal QProgressDialog::setValue() processes the
+      // events, and the extraction waits for the lock at every file
+      if (percent != installationProgress->value()) {
+        installationProgress->setValue(percent);
+      }
+      if (name != installationProgress->labelText()) {
+        installationProgress->setLabelText(name);
       }
     }
 
@@ -628,6 +744,10 @@ bool deleteFolderInBackground(const QString& folder)
   log::debug("deleting the replaced '{}' in the background", folder);
 
   std::thread([trash]() {
+    // one at a time: two threads would delete the same folders
+    static std::mutex deleting;
+    std::scoped_lock guard(deleting);
+
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     QStringList pending;
     for (const QFileInfo& entry :
@@ -667,7 +787,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
 
       if (overwriteDialog.backup()) {
         QString backupDirectory = generateBackupName(targetDirectory);
-        if (!copyDir(targetDirectory, backupDirectory, false)) {
+        if (!copyInBackground(targetDirectory, backupDirectory, m_ParentWidget)) {
           reportError(tr("Failed to create backup"));
           return {IPluginInstaller::RESULT_FAILED};
         }
@@ -873,7 +993,8 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
 
 bool InstallationManager::wasCancelled() const
 {
-  return m_ArchiveHandler->getLastError() == Archive::Error::ERROR_EXTRACT_CANCELLED;
+  return m_ParallelCancelled ||
+         m_ArchiveHandler->getLastError() == Archive::Error::ERROR_EXTRACT_CANCELLED;
 }
 
 bool InstallationManager::isRunning() const
@@ -931,7 +1052,8 @@ InstallationResult InstallationManager::install(const QString& fileName,
                                                 GuessedValue<QString>& modName,
                                                 int modID)
 {
-  m_IsRunning = true;
+  m_IsRunning         = true;
+  m_ParallelCancelled = false;
   ON_BLOCK_EXIT([this]() {
     m_IsRunning = false;
   });

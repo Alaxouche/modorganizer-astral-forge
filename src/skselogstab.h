@@ -19,6 +19,7 @@
 #include <QHash>
 #include <QWidget>
 #include <boost/signals2.hpp>
+#include <vector>
 
 class OrganizerCore;
 class QButtonGroup;
@@ -56,6 +57,20 @@ public:
 
   // the tab was selected: the list is read again
   void activated();
+
+  // selects the tab with the crash logs in its list
+  void showCrashes() { showInTab(ScopeCrashes); }
+
+  // the last crash logs, the newest first; read from the folders on any thread
+  struct Crash
+  {
+    QString path;
+    QDateTime time;
+    QString summary;  // exception and first module of the call stack
+  };
+  static QStringList folders(OrganizerCore& core);
+  static std::vector<Crash> recentCrashes(const QStringList& folders,
+                                          const QString& gameBinary, int count);
 
   // what the background pass reads from a log
   struct Counts

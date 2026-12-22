@@ -38,6 +38,7 @@ along with Mod
 #include "modlist.h"
 #include "organizercore.h"
 #include "overwriteinfodialog.h"
+#include "settings.h"
 #include "thread_utils.h"
 #include "versioninfo.h"
 
@@ -53,6 +54,8 @@ along with Mod
 #include <QApplication>
 #include <QDirIterator>
 #include <QMutexLocker>
+#include <QtConcurrent/QtConcurrentRun>
+#include <unordered_map>
 
 using namespace MOBase;
 using namespace MOShared;
@@ -63,6 +66,8 @@ ModInfo::Ptr ModInfo::s_Overwrite;
 std::map<QString, unsigned int, MOBase::FileNameComparator> ModInfo::s_ModsByName;
 std::map<std::pair<QString, int>, std::vector<unsigned int>> ModInfo::s_ModsByModID;
 int ModInfo::s_NextID;
+std::vector<ModInfo::Ptr> ModInfo::s_Prefetched;
+QFuture<void> ModInfo::s_Prefetch;
 QRecursiveMutex ModInfo::s_Mutex;
 
 QString ModInfo::s_HiddenExt(".mohidden");
@@ -244,6 +249,8 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
 {
   TimeThis tt("ModInfo::updateFromDisc()");
 
+  finishPrefetch();
+
   QMutexLocker lock(&s_Mutex);
   // the mods are made again from their meta.ini below: a change not written yet
   // (the save is periodic) would be missing from the new mod, which would then
@@ -251,6 +258,40 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
   for (const auto& mod : s_Collection) {
     mod->saveMeta();
   }
+
+  // A mod whose meta.ini has not changed since it was read would be made again just the
+  // same: it is kept, only what comes from its folder is read again. The categories of
+  // the mods are filtered by the existing ones when they are made.
+  std::unordered_map<QString, ModInfo::Ptr> kept;
+  {
+    static const bool disabled = qEnvironmentVariableIsSet("MO2_NO_KEPT_MODS");
+    static std::set<int> lastCategories;
+    std::set<int> categories;
+    const auto& factory = CategoryFactory::instance();
+    for (unsigned int i = 0; i < factory.numCategories(); ++i) {
+      categories.insert(factory.getCategoryID(i));
+    }
+    if (categories == lastCategories && !disabled) {
+      std::vector<std::pair<ModInfo::Ptr, bool>> mods;
+      mods.reserve(s_Collection.size());
+      for (const auto& mod : s_Collection) {
+        mods.emplace_back(mod, false);
+      }
+      parallelMap(
+          mods.begin(), mods.end(),
+          [](auto& mod) {
+            mod.second = mod.first->isMetaCurrent();
+          },
+          refreshThreadCount);
+      for (const auto& [mod, current] : mods) {
+        if (current) {
+          kept.emplace(mod->absolutePath(), mod);
+        }
+      }
+    }
+    lastCategories = std::move(categories);
+  }
+
   s_Collection.clear();
   s_NextID    = 0;
   s_Overwrite = nullptr;
@@ -266,9 +307,25 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
 
     ModInfoRegular::prefetchMeta(modPaths, refreshThreadCount);
 
+    const bool parseArchives = Settings::instance().archiveParsing();
+    std::size_t count        = 0;
     for (const QString& modPath : modPaths) {
-      createFrom(QDir(modPath), core);
+      const auto it = kept.find(modPath);
+      if (it == kept.end()) {
+        createFrom(QDir(modPath), core);
+        continue;
+      }
+      const ModInfo::Ptr& mod = it->second;
+      mod->diskContentModified();
+      mod->clearCaches();
+      mod->setPluginSelected(false);
+      if (parseArchives) {
+        mod->archives(true);
+      }
+      s_Collection.push_back(mod);
+      ++count;
     }
+    log::debug("{} mods kept, {} read", count, modPaths.size() - count);
   }
 
   auto* game     = core.managedGame();
@@ -295,10 +352,22 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
 
   std::sort(s_Collection.begin(), s_Collection.end(), ModInfo::ByName);
 
-  parallelMap(std::begin(s_Collection), std::end(s_Collection), &ModInfo::prefetch,
-              refreshThreadCount);
-
   updateIndices();
+
+  // Ahead of the first use of each mod, which reads it itself if it comes first. It
+  // took half of this function, and now goes on next to the refresh of the folders.
+  s_Prefetched = s_Collection;
+  s_Prefetch =
+      QtConcurrent::run([threads = std::max<std::size_t>(1, refreshThreadCount / 2)] {
+        parallelMap(std::begin(s_Prefetched), std::end(s_Prefetched),
+                    &ModInfo::prefetch, threads);
+      });
+}
+
+void ModInfo::finishPrefetch()
+{
+  s_Prefetch.waitForFinished();
+  s_Prefetched.clear();
 }
 
 void ModInfo::updateFromDiscAfterInstall(const QString& modsDirectory,
@@ -307,6 +376,8 @@ void ModInfo::updateFromDiscAfterInstall(const QString& modsDirectory,
                                          const QString& changedMod)
 {
   TimeThis tt("ModInfo::updateFromDiscAfterInstall()");
+
+  finishPrefetch();
 
   QMutexLocker lock(&s_Mutex);
   if (s_Collection.empty()) {

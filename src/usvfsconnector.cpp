@@ -25,10 +25,14 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/util.h"
 #include "thread_utils.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDataStream>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QProgressDialog>
+#include <QSaveFile>
+#include <QStorageInfo>
 #include <QTemporaryFile>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
@@ -197,6 +201,8 @@ UsvfsConnector::UsvfsConnector()
     usvfsAddSkipDirectory(buf.data());
   }
 
+  setSkipSettings(s.skipFileSuffixes(), s.skipDirectories());
+
   usvfsClearLibraryForceLoads();
 
   m_OtherInstanceCheck.setInterval(2000);
@@ -344,6 +350,74 @@ LinkReserve linkReserve()
   return f;
 }
 
+// usvfsSaveMappings and usvfsLoadMappings, which only the usvfs builds that keep the
+// tree on the disk have; MO2_NO_VFS_CACHE builds it in each session, as before
+using SaveMappings = BOOL(WINAPI*)(LPCWSTR, const BYTE*, const volatile LONG*);
+using LoadMappings = BOOL(WINAPI*)(LPCWSTR, const BYTE*);
+
+struct TreeFile
+{
+  SaveMappings save = nullptr;
+  LoadMappings load = nullptr;
+};
+
+const TreeFile& treeFile()
+{
+  static const TreeFile f = [] {
+    TreeFile t;
+    if (!qEnvironmentVariableIsSet("MO2_NO_VFS_CACHE")) {
+      HMODULE dll = GetModuleHandleW(L"usvfs_x64.dll");
+      t.save = reinterpret_cast<SaveMappings>(GetProcAddress(dll, "usvfsSaveMappings"));
+      t.load = reinterpret_cast<LoadMappings>(GetProcAddress(dll, "usvfsLoadMappings"));
+      if (t.save == nullptr || t.load == nullptr) {
+        t = {};
+      }
+    }
+    return t;
+  }();
+  return f;
+}
+
+constexpr quint32 TreeInfoVersion = 1;
+
+QString treePath(const QString& folder)
+{
+  return folder + "/vfs-tree.bin";
+}
+
+QString treeInfoPath(const QString& folder)
+{
+  return folder + "/vfs-tree.info";
+}
+
+void writeText(QDataStream& out, const std::wstring& s)
+{
+  out << QByteArray::fromRawData(reinterpret_cast<const char*>(s.data()),
+                                 static_cast<qsizetype>(s.size() * sizeof(wchar_t)));
+}
+
+std::wstring readText(QDataStream& in)
+{
+  QByteArray bytes;
+  in >> bytes;
+  std::wstring s(static_cast<size_t>(bytes.size()) / sizeof(wchar_t), L'\0');
+  std::memcpy(s.data(), bytes.constData(), s.size() * sizeof(wchar_t));
+  return s;
+}
+
+// a hash of a mapping and the settings a build of it uses
+QByteArray mappingHash(const MappingType& mapping, const QStringList& settings)
+{
+  QByteArray bytes;
+  QDataStream out(&bytes, QIODevice::WriteOnly);
+  out << settings;
+  for (const Mapping& m : mapping) {
+    out << m.source.toLower() << m.destination.toLower() << m.isDirectory
+        << m.createTarget;
+  }
+  return QCryptographicHash::hash(bytes, QCryptographicHash::Md5);
+}
+
 bool otherInstanceRunning()
 {
   // for tests on a copy with its own instance name, next to a real MO2
@@ -424,9 +498,160 @@ void UsvfsConnector::checkOtherInstances(bool on)
   }
 }
 
+void UsvfsConnector::setSkipSettings(const QStringList& suffixes,
+                                     const QStringList& directories)
+{
+  m_SkipSettings = QStringList(suffixes) << QString("/") << directories;
+}
+
+void UsvfsConnector::stopSaving()
+{
+  InterlockedIncrement(&m_BuildsWanted);
+}
+
+void UsvfsConnector::saveTree()
+{
+  if (treeFile().save == nullptr) {
+    return;
+  }
+
+  std::scoped_lock lock(m_BuildMutex);
+  if (!hasTreeToSave() || m_TreeFolder.isEmpty() || m_BuildsWanted != 0 ||
+      vfsProcessCount() > 0) {
+    return;
+  }
+
+  // it is a cache: not worth filling a disk
+  if (QStorageInfo(m_TreeFolder).bytesAvailable() < qint64(2) * 1024 * 1024 * 1024) {
+    return;
+  }
+
+  // the lowest priority for the processor, the memory and the disk
+  const bool background =
+      SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) != FALSE;
+  ON_BLOCK_EXIT([background] {
+    if (background) {
+      SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+    }
+  });
+
+  QElapsedTimer timer;
+  timer.start();
+
+  std::vector<std::wstring> sources;
+  sources.reserve(m_LastMapping.size());
+  for (const Mapping& m : m_LastMapping) {
+    sources.push_back(QDir::toNativeSeparators(m.source).toStdWString());
+  }
+
+  QByteArray info;
+  {
+    QDataStream out(&info, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_5);
+    out << TreeInfoVersion << mappingHash(m_LastMapping, m_SkipSettings)
+        << static_cast<quint64>(m_TailStart)
+        << static_cast<quint64>(m_LastFolders.size());
+    for (const MappedFolder& folder : m_LastFolders) {
+      // the path without that of its mapping, which it starts with
+      const std::wstring& source = sources[folder.mapping];
+      out << static_cast<quint32>(folder.mapping)
+          << static_cast<quint32>(folder.writeTime.dwLowDateTime)
+          << static_cast<quint32>(folder.writeTime.dwHighDateTime);
+      writeText(out, folder.path.substr(std::min(source.size(), folder.path.size())));
+      out << static_cast<quint32>(folder.names.size());
+      for (const std::wstring& name : folder.names) {
+        writeText(out, name);
+      }
+    }
+  }
+  const QByteArray id = QCryptographicHash::hash(info, QCryptographicHash::Md5);
+
+  const QString tree = QDir::toNativeSeparators(treePath(m_TreeFolder));
+  QDir().mkpath(m_TreeFolder);
+  if (!treeFile().save(tree.toStdWString().c_str(),
+                       reinterpret_cast<const BYTE*>(id.constData()),
+                       &m_BuildsWanted)) {
+    log::debug("the VFS was not written to the disk");
+    return;
+  }
+
+  // a program started meanwhile may have changed the tree while it was written
+  QSaveFile file(treeInfoPath(m_TreeFolder));
+  if (vfsProcessCount() > 0 || !file.open(QIODevice::WriteOnly) ||
+      file.write(info) != info.size() || !file.commit()) {
+    QFile::remove(tree);
+    return;
+  }
+
+  m_TreeSaved = true;
+  log::debug("VFS written to the disk in {} ms, {} KB", timer.elapsed(),
+             (QFileInfo(tree).size() + info.size()) / 1024);
+}
+
+QByteArray UsvfsConnector::readSavedMapping(const MappingType& mapping,
+                                            size_t tailStart)
+{
+  if (treeFile().load == nullptr || m_IgnoreSavedTree || m_TreeFolder.isEmpty()) {
+    return {};
+  }
+  QFile file(treeInfoPath(m_TreeFolder));
+  if (!file.open(QIODevice::ReadOnly)) {
+    return {};
+  }
+  const QByteArray info = file.readAll();
+
+  QDataStream in(info);
+  in.setVersion(QDataStream::Qt_6_5);
+  quint32 version = 0;
+  QByteArray hash;
+  quint64 tail = 0, count = 0;
+  in >> version;
+  if (version != TreeInfoVersion) {
+    return {};
+  }
+  in >> hash >> tail >> count;
+  if (hash != mappingHash(mapping, m_SkipSettings) || tail != tailStart ||
+      count > static_cast<quint64>(info.size())) {
+    log::debug("the VFS on the disk is the one of another mapping");
+    return {};
+  }
+
+  std::vector<std::wstring> sources;
+  sources.reserve(mapping.size());
+  for (const Mapping& m : mapping) {
+    sources.push_back(QDir::toNativeSeparators(m.source).toStdWString());
+  }
+
+  std::vector<MappedFolder> folders;
+  folders.reserve(static_cast<size_t>(count));
+  for (quint64 i = 0; i < count && in.status() == QDataStream::Ok; ++i) {
+    quint32 index = 0, low = 0, high = 0, names = 0;
+    in >> index >> low >> high;
+    if (index >= sources.size()) {
+      return {};
+    }
+    MappedFolder folder{sources[index] + readText(in), FILETIME{low, high}, index, {}};
+    in >> names;
+    for (quint32 n = 0; n < names && in.status() == QDataStream::Ok; ++n) {
+      folder.names.push_back(readText(in));
+    }
+    folders.push_back(std::move(folder));
+  }
+  if (in.status() != QDataStream::Ok || !in.atEnd()) {
+    return {};
+  }
+
+  m_LastMapping    = mapping;
+  m_LastFolders    = std::move(folders);
+  m_TailStart      = tailStart;
+  m_HasLastMapping = true;
+  return QCryptographicHash::hash(info, QCryptographicHash::Md5);
+}
+
 void UsvfsConnector::readSettings()
 {
-  std::scoped_lock lock(m_BuildMutex);
+  BuildLock lock(*this);
+  m_TreeFolder     = Settings::instance().paths().cache();
   m_Overwrite      = QDir::toNativeSeparators(Settings::instance().paths().overwrite());
   m_RefreshThreads = Settings::instance().refreshThreadCount();
 }
@@ -777,7 +1002,7 @@ void UsvfsConnector::updateMapping(
 
   static const bool verify = qEnvironmentVariableIsSet("MO2_VERIFY_VFS_REUSE");
 
-  std::scoped_lock lock(m_BuildMutex);
+  BuildLock lock(*this);
   if (QThread::currentThread() == thread()) {
     readSettings();
   }
@@ -790,6 +1015,12 @@ void UsvfsConnector::updateMapping(
       tailStart = i;
       break;
     }
+  }
+
+  // the tree of the last session, when nothing it was built from changed since
+  QByteArray savedTree;
+  if (!m_HasLastMapping) {
+    savedTree = readSavedMapping(mapping, tailStart);
   }
 
   Reuse reuse = Reuse::None;
@@ -811,6 +1042,22 @@ void UsvfsConnector::updateMapping(
     }
   }
 
+  if (reuse != Reuse::None && !savedTree.isEmpty()) {
+    const auto checked = msSinceStart();
+    if (treeFile().load(
+            QDir::toNativeSeparators(treePath(m_TreeFolder)).toStdWString().c_str(),
+            reinterpret_cast<const BYTE*>(savedTree.constData()))) {
+      log::info("VFS of the last session read from the disk in {} ms, its {} folders "
+                "checked in {} ms",
+                msSinceStart() - checked, m_LastFolders.size(), checked);
+      m_TreeSaved = true;
+      checkOtherInstances(true);
+    } else {
+      log::info("the VFS of the last session could not be read, building it");
+      reuse = Reuse::None;
+    }
+  }
+
   if (reuse != Reuse::None) {
     if (reuse == Reuse::Tail) {
       // noted first, as for a full build
@@ -827,7 +1074,9 @@ void UsvfsConnector::updateMapping(
 
     const std::string reused = dumpTree();
     forgetLastMapping();
+    m_IgnoreSavedTree = true;
     updateMapping(mapping);
+    m_IgnoreSavedTree = false;
     if (dumpTree() != reused) {
       log::error("vfs reuse: the reused tree differs from a new one");
     } else {
@@ -947,6 +1196,7 @@ void UsvfsConnector::updateMapping(
   }
 
   m_LastMapping    = mapping;
+  m_TreeSaved      = false;
   m_HasLastMapping = true;
 
   checkOtherInstances(true);
@@ -990,10 +1240,11 @@ void UsvfsConnector::updateParams(MOBase::log::Levels logLevel,
   using namespace std::chrono;
 
   // a build ahead may run on another thread with the parameters of before
-  std::scoped_lock lock(m_BuildMutex);
+  BuildLock lock(*this);
 
   // skipped suffixes and folders change what a build links
   forgetLastMapping();
+  setSkipSettings(skipFileSuffixes, skipDirectories);
 
   usvfsParameters* p = usvfsCreateParameters();
 

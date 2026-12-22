@@ -165,6 +165,10 @@ public:
   // latest one
   void openCollection(const QString& slug, int revision);
 
+  // opens a collection file: one from "Export the list as a collection", or the archive
+  // of a collection
+  void openFile(const QString& path);
+
 protected:
   void closeEvent(QCloseEvent* event) override;
 
@@ -243,6 +247,8 @@ private:
   void onSearchDone(int offset, int total, const std::vector<CollectionSummary>& list);
   void onRevisionDone(const CollectionRevision& revision);
   void showRevision();
+  // empties the detail page for another collection
+  void clearRevision();
   void updatePicture();
 
   void poll();

@@ -187,7 +187,14 @@ void StatusBar::watchActivity(OrganizerCore& core)
 
 void StatusBar::updateActivity()
 {
-  if (m_core == nullptr || !isVisible()) {
+  if (m_core == nullptr) {
+    return;
+  }
+
+  const size_t running = UsvfsConnector::vfsProcessCount();
+  m_core->backgroundMode().update(running > 0);
+
+  if (!isVisible() || window()->isMinimized()) {
     return;
   }
 
@@ -201,7 +208,7 @@ void StatusBar::updateActivity()
   if (const QString links = m_core->linkDeployment().progressText(); !links.isEmpty()) {
     parts.append(links);
   }
-  if (const size_t running = UsvfsConnector::vfsProcessCount(); running > 0) {
+  if (running > 0) {
     parts.append(tr("%n program(s) in the VFS", "", static_cast<int>(running)));
   }
 

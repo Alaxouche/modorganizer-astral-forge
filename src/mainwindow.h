@@ -42,6 +42,7 @@ class DataTab;
 class DownloadsTab;
 class SavesTab;
 class SkseLogsTab;
+class HomeTab;
 class UpdatesTab;
 class OverwriteTab;
 class MainTabs;
@@ -287,6 +288,7 @@ private:
 
   // mods with a newer version on Nexus (updatestab.h), Overwrite sorted
   // (overwritetab.h)
+  HomeTab* m_HomeTab           = nullptr;
   UpdatesTab* m_UpdatesTab     = nullptr;
   OverwriteTab* m_OverwriteTab = nullptr;
 
@@ -325,6 +327,9 @@ private:
   // created the first time it is opened, then only hidden so its downloads go on
   CollectionDownloader* m_CollectionDownloader = nullptr;
   CollectionDownloader* collectionDownloader();
+  void setupHomeTab();
+  void showConflictMap();
+  void exportCollection();
 
   QByteArray m_ArchiveListHash;
 
@@ -344,6 +349,12 @@ private:
   // the last check started on a pool thread; see waitForProblemsCheck()
   QFuture<void> m_ProblemsCheck;
   void waitForProblemsCheck();
+
+  // the checks started before the last one that have not ended, and whether the window
+  // is being destroyed; see stopProblemsChecks()
+  std::vector<QFuture<void>> m_OlderProblemsChecks;
+  std::atomic<bool> m_StopProblemsChecks{false};
+  void stopProblemsChecks();
 
   QVersionNumber m_LastVersion;
 

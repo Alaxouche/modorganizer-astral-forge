@@ -104,6 +104,15 @@ public:
   void buildAhead(const MappingType& mapping,
                   const std::vector<std::pair<std::wstring, size_t>>& fileCounts);
 
+  // Keeps the tree on the disk, for the first launch of the next session, when it was
+  // built since the last time; on any thread. Nothing is written while a program runs
+  // in the VFS, and a build that comes stops it.
+  void saveTree();
+  bool hasTreeToSave() const { return m_HasLastMapping && !m_TreeSaved; }
+
+  // stops a saveTree() that runs, and those to come
+  void stopSaving();
+
   // Whether the usvfs DLL builds a new tree aside while programs run on the one they
   // use, which they move to only when a program is started (usvfsPublishMappings). The
   // VFS can then be built at any time, before the launch that needs it.
@@ -155,6 +164,27 @@ private:
 
   // held by a build, which can run off the main thread
   std::recursive_mutex m_BuildMutex;
+  // how many wait for m_BuildMutex: writing the tree stops when it is not 0
+  volatile LONG m_BuildsWanted = 0;
+
+  // m_BuildMutex, taken from a saveTree() that runs
+  class BuildLock
+  {
+  public:
+    explicit BuildLock(UsvfsConnector& c) : m_Connector(c)
+    {
+      InterlockedIncrement(&c.m_BuildsWanted);
+      c.m_BuildMutex.lock();
+      InterlockedDecrement(&c.m_BuildsWanted);
+    }
+    ~BuildLock() { m_Connector.m_BuildMutex.unlock(); }
+    BuildLock(const BuildLock&)            = delete;
+    BuildLock& operator=(const BuildLock&) = delete;
+
+  private:
+    UsvfsConnector& m_Connector;
+  };
+
   std::atomic<size_t> m_BuildDone{0};
   std::atomic<size_t> m_BuildTotal{0};
 
@@ -166,6 +196,20 @@ private:
   MappingType m_LastMapping;
   std::vector<MappedFolder> m_LastFolders;
   size_t m_TailStart = 0;
+
+  // The tree on the disk: the file usvfs writes, and what it was built from in another,
+  // whose hash the first one holds.
+  QString m_TreeFolder;
+  // the skipped suffixes and folders, which change what a build links
+  QStringList m_SkipSettings;
+  // whether the file holds the current tree, but for what overwrite gained since
+  std::atomic<bool> m_TreeSaved = true;
+  bool m_IgnoreSavedTree        = false;
+
+  void setSkipSettings(const QStringList& suffixes, const QStringList& directories);
+  // reads what the tree on the disk was built from as the last mapping, when it is this
+  // one; returns the id of the tree, or nothing
+  QByteArray readSavedMapping(const MappingType& mapping, size_t tailStart);
 
   // a tree built by another MO2 sharing the instance name cannot be told apart; the
   // process list is read on a pool thread (CreateToolhelp32Snapshot took up to 5 s on

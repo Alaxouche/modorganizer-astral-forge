@@ -90,6 +90,9 @@ public:
   void fetchRevision(const QString& domain, const QString& slug, int revision,
                      bool adult);
 
+  // the answer to the last fetchRevision() is ignored
+  void forgetRevision() { ++m_RevisionSerial; }
+
   // the picture of an url, from memory when it was loaded already
   QPixmap image(const QString& url);
 

@@ -181,8 +181,16 @@ public:
   // turned off, empty when not read
   static QString displayedBugs(const ModInfo& mod);
 
+  // the nesting levels to give to separators, by mod index
+  using SeparatorLevels = std::vector<std::pair<int, int>>;
+
   void changeModPriority(int sourceIndex, int newPriority);
-  void changeModPriority(std::vector<int> sourceIndices, int newPriority);
+  void changeModPriority(std::vector<int> sourceIndices, int newPriority,
+                         const SeparatorLevels& levels = {});
+
+  // changes how deep separators are nested, without moving anything; remember is false
+  // when Ctrl+Z is not to bring the levels back
+  void setSeparatorLevels(const SeparatorLevels& levels, bool remember = true);
 
   // puts the mods of the last move made in the list back where they were before it;
   // false when no move is left to undo
@@ -506,7 +514,13 @@ private:
 
   // for each move made in the list, the latest last: the moved mods and their
   // priorities before it; cleared when the profile changes
-  std::deque<std::vector<std::pair<QString, int>>> m_UndoMoves;
+  struct UndoMove
+  {
+    QString name;
+    int priority;
+    int level;  // of a separator
+  };
+  std::deque<std::vector<UndoMove>> m_UndoMoves;
 
   // shown in the Size and Files columns, by mod name
   QHash<QString, DiskStat> m_DiskStats;

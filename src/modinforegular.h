@@ -460,6 +460,7 @@ private:
     QDateTime lastNexusUpdate;
     std::optional<QDateTime> nexusLastModified;
     QColor color;
+    std::optional<int> separatorLevel;
     bool tracked;
     std::optional<MOBase::EndorsedState> endorsed;
     QString categories;
@@ -486,6 +487,8 @@ public:
    * @param threads number of threads to use
    */
   static void prefetchMeta(const QStringList& modPaths, std::size_t threads);
+
+  virtual bool isMetaCurrent() const override;
 
   virtual void setHasCustomURL(bool b) override;
   virtual bool hasCustomURL() const override;
@@ -576,6 +579,11 @@ private:
 
   QColor m_Color;
 
+protected:
+  // of a separator; nothing when meta.ini has none and none was set
+  std::optional<int> m_SeparatorLevel;
+
+private:
   int m_NexusID;
   // Ordered by install time, oldest first; back is the most recent install.
   std::vector<std::pair<int, int>> m_InstalledFileIDs;

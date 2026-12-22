@@ -1,5 +1,7 @@
 #include "modinfoseparator.h"
 
+#include <algorithm>
+
 bool ModInfoSeparator::setName(const QString& name)
 {
   return ModInfoRegular::setName(name);
@@ -27,6 +29,20 @@ QString ModInfoSeparator::getDescription() const
 QString ModInfoSeparator::name() const
 {
   return ModInfoRegular::name();
+}
+
+int ModInfoSeparator::separatorLevel() const
+{
+  return std::clamp(m_SeparatorLevel.value_or(0), 0, MaxLevel);
+}
+
+void ModInfoSeparator::setSeparatorLevel(int level)
+{
+  level = std::clamp(level, 0, MaxLevel);
+  if (level != separatorLevel()) {
+    m_SeparatorLevel = level;
+    saveMetaSoon();
+  }
 }
 
 ModInfoSeparator::ModInfoSeparator(const QDir& path, OrganizerCore& core)
