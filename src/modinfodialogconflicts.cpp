@@ -1,4 +1,5 @@
 #include "modinfodialogconflicts.h"
+#include "hiddendirs.h"
 #include "modinfodialog.h"
 #include "modinfodialogconflictsmodels.h"
 #include "organizercore.h"
@@ -598,37 +599,12 @@ bool GeneralConflictsTab::update()
 
   if (m_tab->origin() != nullptr) {
     const auto rootPath = m_tab->mod().absolutePath();
-    std::set<const DirectoryEntry*> checkedDirs;
+    HiddenDirs hiddenDirs;
 
     for (const auto& file : m_tab->origin()->getFiles()) {
-      if (QString::fromStdWString(file->getName())
-              .endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive)) {
+      if (hiddenDirs.isHidden(*file)) {
         // skip hidden file conflicts
         continue;
-      } else {
-        const DirectoryEntry* parent = file->getParent();
-        auto hidden                  = false;
-        // iterate on all parent directory entries to check for .mohiddden
-        while (parent != nullptr) {
-          auto insertResult = checkedDirs.insert(parent);
-
-          if (insertResult.second == false) {
-            // if already present break as we can assume to have checked the parents as
-            // well
-            break;
-          } else {
-            if (QString::fromStdWString(parent->getName())
-                    .endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive)) {
-              hidden = true;
-              break;
-            }
-            parent = parent->getParent();
-          }
-        }
-        if (hidden) {
-          // skip hidden file conflicts
-          continue;
-        }
       }
 
       // careful: these two strings are moved into createXItem() below
@@ -950,37 +926,12 @@ void AdvancedConflictsTab::update()
 
     const auto& files = m_tab->origin()->getFiles();
     m_model->reserve(files.size());
-    std::set<const DirectoryEntry*> checkedDirs;
+    HiddenDirs hiddenDirs;
 
     for (const auto& file : files) {
-      if (QString::fromStdWString(file->getName())
-              .endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive)) {
+      if (hiddenDirs.isHidden(*file)) {
         // skip hidden file conflicts
         continue;
-      } else {
-        const DirectoryEntry* parent = file->getParent();
-        auto hidden                  = false;
-        // iterate on all parent directory entries to check for .mohiddden
-        while (parent != nullptr) {
-          auto insertResult = checkedDirs.insert(parent);
-
-          if (insertResult.second == false) {
-            // if already present break as we can assume to have checked the parents as
-            // well
-            break;
-          } else {
-            if (QString::fromStdWString(parent->getName())
-                    .endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive)) {
-              hidden = true;
-              break;
-            }
-            parent = parent->getParent();
-          }
-        }
-        if (hidden) {
-          // skip hidden file conflicts
-          continue;
-        }
       }
       // careful: these two strings are moved into createItem() below
       QString relativeName =

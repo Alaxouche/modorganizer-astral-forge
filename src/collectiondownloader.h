@@ -88,11 +88,11 @@ public:
   struct Row
   {
     CollectionFile file;
-    bool selected  = true;
-    Status status  = Status::Missing;
-    int percent    = 0;
-    int download   = -1;  // index in the download manager
-    QString detail;       // speed of a download, reason of a failure
+    bool selected = true;
+    Status status = Status::Missing;
+    int percent   = 0;
+    int download  = -1;  // index in the download manager
+    QString detail;      // speed of a download, reason of a failure
   };
 
   enum Roles
@@ -116,6 +116,7 @@ public:
   std::vector<Row>& rows() { return m_Rows; }
   const std::vector<Row>& rows() const { return m_Rows; }
   void rowsChanged();
+  void rowChanged(int row);
 
   static QString statusText(Status status);
 
@@ -219,10 +220,12 @@ private:
   int m_BrowserRow = -1;
   QElapsedTimer m_Clock;
 
-  bool m_Installing   = false;
-  bool m_StopInstall  = false;
+  bool m_Installing  = false;
+  bool m_StopInstall = false;
   // rows whose install was canceled, not offered again in this pass
   std::set<int> m_InstallSkipped;
+  // changes each time the rows are replaced
+  int m_Generation = 0;
   std::set<std::pair<int, int>> m_InstalledFiles;
   qint64 m_InstalledScan = -1;
 
@@ -255,6 +258,7 @@ private:
   void skipCurrent();
 
   void installDownloaded();
+  void startInstalls();
   void installNext();
 };
 

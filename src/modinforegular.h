@@ -2,8 +2,8 @@
 #define MODINFOREGULAR_H
 
 #include <atomic>
-#include <QMutex>
 #include <limits>
+#include <memory>
 #include <optional>
 
 #include "modinfowithconflictinfo.h"
@@ -417,6 +417,8 @@ public:
    */
   virtual void saveMeta() override;
 
+  virtual std::function<void()> takeMetaWriter() override;
+
   // marks meta.ini to be written by the periodic save (see the .cpp)
   void saveMetaSoon();
 
@@ -582,8 +584,14 @@ private:
   std::map<QString, std::map<QString, QVariant>> m_PluginSettings;
 
   bool m_MetaInfoChanged;
-  // saveMeta() runs on the UI thread and on the thread of the periodic save
-  QMutex m_SaveMutex;
+
+  // The periodic save writes meta.ini on another thread. The values are copied on the
+  // thread that changes them; only the copy is shared.
+  struct MetaSnapshot;
+  struct MetaSave;
+  std::shared_ptr<MetaSave> m_MetaSave;
+
+  void snapshotMeta();
   bool m_IsAlternate;
   bool m_Converted;
   bool m_Validated;

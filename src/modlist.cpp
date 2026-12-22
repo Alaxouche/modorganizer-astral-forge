@@ -1499,11 +1499,15 @@ void ModList::updateDiskStats()
       stats.insert(mod->name(), DiskStat{o.diskBytes(), o.diskFiles()});
       continue;
     }
-    // read again each time, shown as last read meanwhile
+    // read again after a while or when its folder changed, shown as last read meanwhile
     const QString path = mod->absolutePath();
     const auto walked  = m_WalkedStats.constFind(path.toLower());
     if (walked != m_WalkedStats.constEnd()) {
-      stats.insert(mod->name(), *walked);
+      stats.insert(mod->name(), walked->stat);
+      if (GetTickCount64() - walked->time < DiskWalkPeriod &&
+          QFileInfo(path).lastModified() == walked->modified) {
+        continue;
+      }
     }
     toWalk.emplace_back(mod->name(), path);
   }
@@ -1551,7 +1555,9 @@ void ModList::walkDiskStats(std::vector<std::pair<QString, QString>> mods)
         [this, results = std::move(results)] {
           const MOShared::DirectoryEntry* structure = m_Organizer->directoryStructure();
           for (const auto& [mod, stat] : results) {
-            m_WalkedStats.insert(mod.second.toLower(), stat);
+            m_WalkedStats.insert(mod.second.toLower(),
+                                 WalkedStat{stat, QFileInfo(mod.second).lastModified(),
+                                            GetTickCount64()});
             const unsigned int index = ModInfo::getIndex(mod.first);
             if (index == UINT_MAX) {
               continue;

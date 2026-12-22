@@ -1,4 +1,5 @@
 #include "modinfowithconflictinfo.h"
+#include "hiddendirs.h"
 #include "shared/directoryentry.h"
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
@@ -119,7 +120,7 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
   if (m_Core.directoryStructure()->originExists(name)) {
     FilesOrigin& origin = m_Core.directoryStructure()->getOriginByName(name);
     std::vector<FileEntryPtr> files = origin.getFiles();
-    std::set<const DirectoryEntry*> checkedDirs;
+    HiddenDirs hiddenDirs;
 
     // readmes, licenses and the like (pointlessfiles.h) are not conflicts
     const pointlessfiles::Matcher* pointless = nullptr;
@@ -129,29 +130,8 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
     }
     std::size_t pointlessCount = 0;
 
-    // from ModOrganizer2/modorganizer#2417: test the hidden suffix on the wide string
-    // (ASCII, case-insensitive) instead of making a QString of every name, and look
-    // up the mod index of each origin once
-    const std::wstring hiddenExt = ToWString(ModInfo::s_HiddenExt);
-    const auto endsWithHiddenExt = [&hiddenExt](const std::wstring& s) {
-      if (s.size() < hiddenExt.size()) {
-        return false;
-      }
-      const auto offset = s.size() - hiddenExt.size();
-      for (std::size_t i = 0; i < hiddenExt.size(); ++i) {
-        wchar_t a = s[offset + i];
-        wchar_t b = hiddenExt[i];
-        if (a >= L'A' && a <= L'Z')
-          a = static_cast<wchar_t>(a + (L'a' - L'A'));
-        if (b >= L'A' && b <= L'Z')
-          b = static_cast<wchar_t>(b + (L'a' - L'A'));
-        if (a != b) {
-          return false;
-        }
-      }
-      return true;
-    };
-
+    // from ModOrganizer2/modorganizer#2417: the mod index of each origin is looked up
+    // once
     std::map<int, unsigned int> originModIndex;
     const auto modIndexForOrigin = [&](int originID) -> unsigned int {
       auto it = originModIndex.find(originID);
@@ -166,34 +146,10 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
 
     // for all files in this origin
     for (const FileEntryPtr& file : files) {
-      if (endsWithHiddenExt(file->getName())) {
-        hasHiddenFiles = true;
+      if (hiddenDirs.isHidden(*file)) {
         // skip hidden file conflicts
+        hasHiddenFiles = true;
         continue;
-      } else {
-        const DirectoryEntry* parent = file->getParent();
-        auto hidden                  = false;
-
-        // iterate on all parent directory entries to check for .mohiddden
-        while (parent != nullptr) {
-          auto insertResult = checkedDirs.insert(parent);
-
-          if (insertResult.second == false) {
-            // if already present break as we can assume to have checked the parents as
-            // well
-            break;
-          } else {
-            if (endsWithHiddenExt(parent->getName())) {
-              hasHiddenFiles = hidden = true;
-              break;
-            }
-            parent = parent->getParent();
-          }
-        }
-        if (hidden) {
-          // skip hidden file conflicts
-          continue;
-        }
       }
 
       hasVisibleFiles   = true;

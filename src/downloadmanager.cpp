@@ -784,9 +784,25 @@ void DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
   createMetaFile(newDownload);
 
   if (!newDownload->m_Output.open(mode)) {
-    reportError(tr("failed to download %1: could not open output file: %2")
-                    .arg(reply->url().toString())
-                    .arg(newDownload->m_Output.fileName()));
+    const QString message = tr("failed to download %1: could not open output file: %2")
+                                .arg(reply->url().toString())
+                                .arg(newDownload->m_Output.fileName());
+
+    // nothing reads the reply
+    reply->disconnect(this);
+    reply->abort();
+    reply->deleteLater();
+    newDownload->m_Reply = nullptr;
+
+    if (resume) {
+      setState(newDownload, STATE_ERROR);
+    } else {
+      // no longer waiting, or the file could not be asked again in this session
+      removePending(newDownload->m_FileInfo->gameName, newDownload->m_FileInfo->modID,
+                    newDownload->m_FileInfo->fileID);
+      delete newDownload;
+    }
+    reportError(message);
     return;
   }
 
@@ -1164,7 +1180,9 @@ void DownloadManager::removeDownloadList(QList<int> indices, bool deleteFile,
 
       DownloadInfo* download = m_ActiveDownloads.at(index);
       if ((download->m_State == STATE_STARTED) ||
-          (download->m_State == STATE_DOWNLOADING)) {
+          (download->m_State == STATE_DOWNLOADING) ||
+          (download->m_State == STATE_CANCELING) ||
+          (download->m_State == STATE_PAUSING)) {
         log::error("tried to remove active download");
         continue;
       }

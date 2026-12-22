@@ -117,6 +117,15 @@ void VfsTrace::programStarting(const QString& binary)
   if (turnedOff() || traceStart() == nullptr || traceSave() == nullptr) {
     return;
   }
+  if (m_Running && m_Seen && UsvfsConnector::vfsProcesses().empty()) {
+    // the program before has just ended and its thread has not noticed yet
+    {
+      std::scoped_lock lock(m_Mutex);
+      m_Stop = true;
+    }
+    m_Wake.notify_all();
+    m_Thread.join();
+  }
   if (m_Running) {
     // the list of the program that runs goes on; it has what this one opens too
     log::debug("vfs trace: a program runs on the VFS, its list goes on");
@@ -134,6 +143,7 @@ void VfsTrace::programStarting(const QString& binary)
   }
 
   m_Stop    = false;
+  m_Seen    = false;
   m_Running = true;
   m_Thread  = MOShared::startSafeThread(
       [this, list = QDir::toNativeSeparators(listFileOf(binary)).toStdWString(),
@@ -148,7 +158,7 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
 {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 
-  const QString name = QFileInfo(QString::fromStdWString(listFile)).fileName();
+  const QString name      = QFileInfo(QString::fromStdWString(listFile)).fileName();
   const QStringList files = readList(QString::fromStdWString(listFile));
 
   MEMORYSTATUSEX memory = {};
@@ -199,7 +209,8 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
     if (now - lastCheck >= PollMs) {
       lastCheck = now;
       if (!UsvfsConnector::vfsProcesses().empty()) {
-        seen = true;
+        seen   = true;
+        m_Seen = true;
       } else if (seen || now - started > StartTimeoutMs) {
         ended = seen;
         break;
@@ -224,7 +235,8 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
       continue;
     }
     LARGE_INTEGER size = {};
-    if (!GetFileSizeEx(h, &size) || static_cast<uint64_t>(size.QuadPart) > MaxFileBytes ||
+    if (!GetFileSizeEx(h, &size) ||
+        static_cast<uint64_t>(size.QuadPart) > MaxFileBytes ||
         readBytes + static_cast<uint64_t>(size.QuadPart) > budget) {
       ++skipped;
       CloseHandle(h);
@@ -236,10 +248,10 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
     SetFileInformationByHandle(h, FileIoPriorityHintInfo, &hint, sizeof(hint));
 
     DWORD read = 0;
-    while (!m_Stop &&
-           ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read,
-                    nullptr) &&
-           read > 0) {
+    while (
+        !m_Stop &&
+        ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) &&
+        read > 0) {
     }
     CloseHandle(h);
     readBytes += static_cast<uint64_t>(size.QuadPart);
@@ -262,7 +274,8 @@ void VfsTrace::save(const std::wstring& listFile)
   const QString fresh = list + ".new";
   QDir().mkpath(folder());
 
-  const size_t count = traceSave()(QDir::toNativeSeparators(fresh).toStdWString().c_str());
+  const size_t count =
+      traceSave()(QDir::toNativeSeparators(fresh).toStdWString().c_str());
   if (count == 0) {
     log::debug("vfs trace: no file was opened through the VFS");
     return;

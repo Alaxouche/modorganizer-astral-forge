@@ -37,7 +37,7 @@ NexusAuthors::NexusAuthors(OrganizerCore& core) : m_Core(core)
   m_Changed.setSingleShot(true);
   m_Changed.setInterval(500);
   connect(&m_Changed, &QTimer::timeout, this, [this] {
-    if (m_Core.modList() != nullptr) {
+    if (m_Core.modList() != nullptr && ModInfo::getNumMods() > 0) {
       m_Core.modList()->notifyChange(0, static_cast<int>(ModInfo::getNumMods()) - 1);
     }
   });

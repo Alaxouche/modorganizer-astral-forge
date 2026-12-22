@@ -110,6 +110,8 @@ protected:
 
 private:
   QList<int> selectedDownloadRows(bool paused) const;
+  QStringList fileNames(const QList<int>& rows) const;
+  QList<int> rowsOf(const QStringList& fileNames) const;
 
 private slots:
   void onDoubleClick(const QModelIndex& index);

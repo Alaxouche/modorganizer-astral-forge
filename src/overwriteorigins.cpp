@@ -287,6 +287,41 @@ void OverwriteSortDialog::moveChecked()
   QStringList created;
   int moved = 0, failed = 0;
 
+  // an output made again replaces the one its mod has, which cannot be undone
+  int replaced = 0;
+  QStringList receivers;
+  for (int i = 0; i < m_list->topLevelItemCount(); ++i) {
+    const QTreeWidgetItem* item = m_list->topLevelItem(i);
+    GuessedValue<QString> name(item->text(ModColumn).trimmed(), GUESS_USER);
+    name.setFilter(&fixDirectoryName);
+    if (item->checkState(ProgramColumn) != Qt::Checked || name->isEmpty() ||
+        m_core.modList()->getMod(name) == nullptr) {
+      continue;
+    }
+    const QString target = modsDir + "/" + static_cast<const QString&>(name);
+    int existing         = 0;
+    for (const QString& relative :
+         item->data(ProgramColumn, FilesRole).toStringList()) {
+      existing += QFileInfo::exists(target + "/" + relative) ? 1 : 0;
+    }
+    if (existing > 0) {
+      replaced += existing;
+      receivers.append(QString("%1 (%2)").arg(name).arg(existing));
+    }
+  }
+  if (replaced > 0) {
+    if (QMessageBox::question(this, windowTitle(),
+                              tr("%1 file(s) already in these mods will be replaced by "
+                                 "the ones of overwrite:")
+                                      .arg(replaced) +
+                                  "\n\n" + receivers.join("\n") + "\n\n" +
+                                  tr("Continue?")) != QMessageBox::Yes) {
+      return;
+    }
+    log::info("overwrite sorted: {} file(s) replaced in {}", replaced,
+              receivers.join(", "));
+  }
+
   QApplication::setOverrideCursor(Qt::WaitCursor);
   for (int i = 0; i < m_list->topLevelItemCount(); ++i) {
     QTreeWidgetItem* item = m_list->topLevelItem(i);

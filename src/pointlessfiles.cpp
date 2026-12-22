@@ -364,11 +364,17 @@ void removeEmptyFolders(const QString& folder, const QStringList& removed)
   }
 }
 
-QStringList pruneFolder(const QString& folder, const Matcher& m)
+QStringList pruneFolder(const QString& folder, const Matcher& m, const QDateTime& since)
 {
   const QDir root(folder);
   QStringList removed;
   for (const QString& rel : findInFolder(folder, m)) {
+    const QFileInfo info(root.absoluteFilePath(rel));
+    const QDateTime created = info.birthTime();
+    if (!created.isValid() || created < since || info.isSymLink() ||
+        info.isJunction()) {
+      continue;
+    }
     const bool ok = rel.endsWith('/')
                         ? QDir(root.absoluteFilePath(rel)).removeRecursively()
                         : QFile::remove(root.absoluteFilePath(rel));

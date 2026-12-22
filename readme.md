@@ -194,6 +194,16 @@ Settings > Theme turns the themed title bars and dialog buttons off.
 - **Virtual file tree after a toggle.** Enabling or disabling mods changes the directory structure in place; the virtual file tree given to plugins (`IOrganizer::virtualFileTree`) was only rebuilt after a full refresh, so plugins that read it saw the files of the previous state.
 - **Mod state change after a removal.** A state change queued for a mod index that a removal made invalid is skipped ("invalid mod index" error).
 - **Variable refresh rate.** The hidden browser page of the Bugs column and the Nexus pages ran Chromium with the GPU inside MO2, which made some monitors switch their variable refresh rate mode (locked at 60 Hz) whenever MO2 was in the foreground. Qt WebEngine now renders without the GPU. `MO2_WEB_GPU=1` gives the GPU back.
+- **Run without the VFS, second removal of the links.** When the removal failed on one file (still open, for instance), trying again took the game files already put back for files the program wrote, and moved them to overwrite. A game file whose backup is gone is now never touched. A backup left by an earlier run stops the deployment with a message instead of being used for this one.
+- **Download list menus.** The download list can change while a menu or a question is open (a download ends, another starts). The action then applied to the row, so to another download, deletion included. It now applies to the file it was opened on. Space pauses the selected download; it paused the one at row 32.
+- **Hidden folders in the conflicts.** Of a folder hidden as a whole (`.mohidden`), only the first file counted as hidden.
+- **Files no game reads, on a merge.** After an installer that extracts the files itself, only what this installation created is deleted, not the files the mod already had, and links are not followed.
+- **Overwrite sorted by program.** It asks before files of existing mods are replaced.
+- **`meta.ini` writes.** Their content is taken on the UI thread and only the file is written on the pool; a mod renamed meanwhile keeps its changes.
+- **Sizes of disabled mods.** Their folders are walked again only when they changed or after 10 minutes, not at each refresh.
+- **Launching.** A refresh that ends while a program is being launched no longer starts another build of the VFS before the program has started. The files of a program started right after another ended are listed for the read ahead too. The program of `ModOrganizer.exe run` given by a relative path is looked for in the folder the command was typed in.
+- **Downloads whose file cannot be created.** The entry no longer stays pending, so the same link can be tried again.
+- **Collection Downloader.** An installer closed with Cancel no longer opens again in a loop when files install once downloaded. The window redraws only the rows that change, does nothing while hidden and idle, and opens only web links.
 
 ### Linux (Wine, Proton)
 

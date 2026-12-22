@@ -795,6 +795,14 @@ void LinkDeployment::deploy(const MappingType& mapping)
                                      .toStdString());
       }
       const std::wstring backup = p.dest + BackupSuffix;
+      if (exists(backup)) {
+        // not noted: it is not from this run, and nothing here may put it back
+        throw std::runtime_error(
+            tr("cannot move %1 aside: %2 is already there, left by an earlier run. Put "
+               "it back or remove it.")
+                .arg(QString::fromStdWString(p.dest), QString::fromStdWString(backup))
+                .toStdString());
+      }
       journal->add({L"backup", p.dest, backup});
       journal->flush();
       if (!MoveFileExW(longPath(p.dest).c_str(), longPath(backup).c_str(), 0)) {
@@ -1010,9 +1018,17 @@ bool LinkDeployment::undeployLocked()
   // the files moved aside, and where they were: a link or a file the program wrote
   // is there now
   std::unordered_set<std::wstring> backups, movedAside;
+  // Without its backup, what is there is the file of the game itself: the move failed
+  // or was cut short, or an earlier removal that failed on something else put it back
+  // already. It is never touched.
+  std::unordered_set<std::wstring> originals;
   for (const auto& [dest, backup] : j.backups) {
-    backups.insert(lower(backup));
-    movedAside.insert(lower(dest));
+    if (exists(backup)) {
+      backups.insert(lower(backup));
+      movedAside.insert(lower(dest));
+    } else {
+      originals.insert(lower(dest));
+    }
   }
   const auto wasThere = [&](const std::wstring& key) {
     return j.real.contains(key) && !movedAside.contains(key);
@@ -1038,7 +1054,7 @@ bool LinkDeployment::undeployLocked()
         if (!j.realDirs.contains(key)) {
           dirs.push_back(path);
         }
-      } else if (!wasThere(key) && !backups.contains(key) &&
+      } else if (!wasThere(key) && !backups.contains(key) && !originals.contains(key) &&
                  !j.fileMaps.contains(key)) {
         files.push_back({path, relative, root});
       }
@@ -1175,6 +1191,9 @@ bool LinkDeployment::undeployLocked()
   // single files, as profile files
   for (const auto& [key, map] : j.fileMaps) {
     ++m_Done;
+    if (originals.contains(key)) {
+      continue;
+    }
     if (auto c = j.copies.find(key); c != j.copies.end()) {
       handleCopy(map.dest, c->second);
       continue;

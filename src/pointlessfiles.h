@@ -10,6 +10,7 @@
 //   "/name"  a file at the root of the mod only
 //   "name/"  a folder at the root of the mod, with everything in it
 
+#include <QDateTime>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -62,9 +63,11 @@ QStringList findInFolder(const QString& folder, const Matcher& m);
 // removes the folders of the given paths, relative to the folder, that are left empty
 void removeEmptyFolders(const QString& folder, const QStringList& removed);
 
-// deletes what findInFolder() finds, and the folders it leaves empty. Returns the paths
-// removed, relative to the folder.
-QStringList pruneFolder(const QString& folder, const Matcher& m);
+// deletes what findInFolder() finds and was created since the given time, and the
+// folders it leaves empty: what an installation added, not what the mod it was merged
+// into had. Returns the paths removed, relative to the folder.
+QStringList pruneFolder(const QString& folder, const Matcher& m,
+                        const QDateTime& since);
 
 }  // namespace pointlessfiles
 

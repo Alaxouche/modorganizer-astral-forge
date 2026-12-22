@@ -275,17 +275,21 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
           issueQueryInfoSelected(incomplete);
         });
       }
+      // the rows can move while the menu is open: a download ends, fails or is added
+      const QStringList deletableNames = fileNames(deletable);
+      const QStringList shownNames     = fileNames(shown);
+      const QStringList hiddenNames    = fileNames(hiddenRows);
       menu.addAction(tr("Delete %1 Selected Downloads...").arg(deletable.size()), [=] {
-        issueDeleteSelected(deletable);
+        issueDeleteSelected(rowsOf(deletableNames));
       });
       if (!shown.isEmpty()) {
         menu.addAction(tr("Hide %1 Selected").arg(shown.size()), [=] {
-          issueHideSelected(shown);
+          issueHideSelected(rowsOf(shownNames));
         });
       }
       if (!hiddenRows.isEmpty()) {
         menu.addAction(tr("Un-Hide %1 Selected").arg(hiddenRows.size()), [=] {
-          issueUnhideSelected(hiddenRows);
+          issueUnhideSelected(rowsOf(hiddenNames));
         });
       }
       menu.addSeparator();
@@ -299,71 +303,80 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
 
       hidden = m_Manager->isHidden(row);
 
+      // the row can move while the menu is open: found again by the file name
+      const QString name = m_Manager->getFileName(row);
+      const auto run     = [this, name](auto action) {
+        const int current = m_Manager->indexByName(name);
+        if (current >= 0) {
+          (this->*action)(current);
+        }
+      };
+
       if (state >= DownloadManager::STATE_READY) {
         menu.setDefaultAction(menu.addAction(
             state == DownloadManager::STATE_INSTALLED ? tr("Reinstall") : tr("Install"),
             [=] {
-              issueInstall(row);
+              run(&DownloadListView::issueInstall);
             }));
         if (state == DownloadManager::STATE_INSTALLED) {
           menu.addAction(tr("Show in Mod List"), [=] {
-            emit showInModList(row);
+            run(&DownloadListView::showInModList);
           });
         }
         if (m_Manager->isInfoIncomplete(row))
           menu.addAction(tr("Query Info"), [=] {
-            issueQueryInfoMd5(row);
+            run(&DownloadListView::issueQueryInfoMd5);
           });
         else
           menu.addAction(tr("Visit on Nexus"), [=] {
-            issueVisitOnNexus(row);
+            run(&DownloadListView::issueVisitOnNexus);
           });
 
         QMenu* open = menu.addMenu(tr("Open"));
         open->addAction(tr("Open File"), [=] {
-          issueOpenFile(row);
+          run(&DownloadListView::issueOpenFile);
         });
         open->addAction(tr("Open Meta File"), [=] {
-          issueOpenMetaFile(row);
+          run(&DownloadListView::issueOpenMetaFile);
         });
         open->addAction(tr("Reveal in Explorer"), [=] {
-          issueOpenInDownloadsFolder(row);
+          run(&DownloadListView::issueOpenInDownloadsFolder);
         });
 
         menu.addSeparator();
 
         if (hidden)
           menu.addAction(tr("Un-Hide"), [=] {
-            issueRestoreToView(row);
+            run(&DownloadListView::issueRestoreToView);
           });
         else
           menu.addAction(tr("Hide"), [=] {
-            issueRemoveFromView(row);
+            run(&DownloadListView::issueRemoveFromView);
           });
         menu.addAction(tr("Delete..."), [=] {
-          issueDelete(row);
+          run(&DownloadListView::issueDelete);
         });
       } else if (state == DownloadManager::STATE_DOWNLOADING) {
         menu.addAction(tr("Pause"), [=] {
-          issuePause(row);
+          run(&DownloadListView::issuePause);
         });
         menu.addAction(tr("Cancel"), [=] {
-          issueCancel(row);
+          run(&DownloadListView::issueCancel);
         });
         menu.addAction(tr("Reveal in Explorer"), [=] {
-          issueOpenInDownloadsFolder(row);
+          run(&DownloadListView::issueOpenInDownloadsFolder);
         });
       } else if ((state == DownloadManager::STATE_PAUSED) ||
                  (state == DownloadManager::STATE_ERROR) ||
                  (state == DownloadManager::STATE_PAUSING)) {
         menu.addAction(tr("Resume"), [=] {
-          issueResume(row);
+          run(&DownloadListView::issueResume);
         });
         menu.addAction(tr("Reveal in Explorer"), [=] {
-          issueOpenInDownloadsFolder(row);
+          run(&DownloadListView::issueOpenInDownloadsFolder);
         });
         menu.addAction(tr("Delete..."), [=] {
-          issueDelete(row);
+          run(&DownloadListView::issueDelete);
         });
       }
 
@@ -468,7 +481,7 @@ void DownloadListView::keyPressEvent(QKeyEvent* event)
       if (event->key() == Qt::Key_Delete) {
         issueCancel(row);
       } else if (event->key() == Qt::Key_Space) {
-        issuePause(event->key());
+        issuePause(row);
       }
     } else if (state == DownloadManager::STATE_PAUSED ||
                state == DownloadManager::STATE_ERROR ||
@@ -481,6 +494,27 @@ void DownloadListView::keyPressEvent(QKeyEvent* event)
     }
   }
   QTreeView::keyPressEvent(event);
+}
+
+QStringList DownloadListView::fileNames(const QList<int>& rows) const
+{
+  QStringList names;
+  for (const int row : rows) {
+    names.append(m_Manager->getFileName(row));
+  }
+  return names;
+}
+
+QList<int> DownloadListView::rowsOf(const QStringList& fileNames) const
+{
+  QList<int> rows;
+  for (const QString& name : fileNames) {
+    const int row = m_Manager->indexByName(name);
+    if (row >= 0) {
+      rows.append(row);
+    }
+  }
+  return rows;
 }
 
 void DownloadListView::issueInstall(int index)
@@ -513,6 +547,9 @@ void DownloadListView::issueQueryInfoSelected(const QStringList& fileNames)
 
 void DownloadListView::issueDelete(int index)
 {
+  // the list can change while the dialog is open
+  const QString name = m_Manager->getFileName(index);
+
   const auto r = MOBase::TaskDialog(this, tr("Delete download"))
                      .main(tr("Are you sure you want to delete this download?"))
                      .content(QDir::toNativeSeparators(m_Manager->getFilePath(index)))
@@ -521,6 +558,11 @@ void DownloadListView::issueDelete(int index)
                      .button({tr("Delete permanently"), QMessageBox::Discard})
                      .button({tr("Cancel"), QMessageBox::Cancel})
                      .exec();
+
+  index = m_Manager->indexByName(name);
+  if (index < 0) {
+    return;
+  }
 
   if (r == QMessageBox::Yes) {
     emit removeDownload(index, true);
@@ -534,6 +576,9 @@ void DownloadListView::issueDeleteSelected(const QList<int>& rows)
   if (rows.isEmpty()) {
     return;
   }
+
+  // the list can change while the dialog is open
+  const QStringList names = fileNames(rows);
 
   // the files, as many as fit in the dialog, then how many more
   constexpr int shownFiles = 10;
@@ -556,9 +601,9 @@ void DownloadListView::issueDeleteSelected(const QList<int>& rows)
                      .exec();
 
   if (r == QMessageBox::Yes) {
-    emit removeDownloadList(rows, true, true);
+    emit removeDownloadList(rowsOf(names), true, true);
   } else if (r == QMessageBox::Discard) {
-    emit removeDownloadList(rows, true, false);
+    emit removeDownloadList(rowsOf(names), true, false);
   }
 }
 

@@ -13,8 +13,8 @@
 //
 // When a program starts on the VFS with no other program running on it, usvfs starts a
 // list of the files its processes open to read through the VFS (usvfsTraceStart, an
-// export of the Astral Forge usvfs, looked up). Once they all ended, the list is kept in
-// logs/vfs-trace/<program>.txt, the first file opened first. The next time the same
+// export of the Astral Forge usvfs, looked up). Once they all ended, the list is kept
+// in logs/vfs-trace/<program>.txt, the first file opened first. The next time the same
 // program starts, a thread reads those files in that order while it loads, at a low I/O
 // priority, so that it finds them in memory: within half the free memory (8 GiB at
 // most), files over 64 MiB left out (archives the game reads only parts of), five
@@ -45,6 +45,8 @@ private:
 
   std::thread m_Thread;
   std::atomic<bool> m_Running{false};
+  // the program was seen in the VFS
+  std::atomic<bool> m_Seen{false};
   std::mutex m_Mutex;
   std::condition_variable m_Wake;
   std::atomic<bool> m_Stop{false};

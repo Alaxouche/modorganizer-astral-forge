@@ -100,7 +100,7 @@ public:
   void paint(QPainter* p, const QStyleOptionViewItem& option,
              const QModelIndex& index) const override
   {
-    const auto* model = static_cast<const CollectionCardModel*>(index.model());
+    const auto* model          = static_cast<const CollectionCardModel*>(index.model());
     const CollectionSummary& c = model->at(index.row());
     const QPalette& pal        = option.palette;
 
@@ -126,12 +126,12 @@ public:
     } else {
       const QSize scaled = picture.size().scaled(imageRect.size().toSize(),
                                                  Qt::KeepAspectRatioByExpanding);
-      const QRectF source(
-          (scaled.width() - imageRect.width()) / 2.0 * picture.width() / scaled.width(),
-          (scaled.height() - imageRect.height()) / 2.0 * picture.height() /
-              scaled.height(),
-          imageRect.width() * picture.width() / scaled.width(),
-          imageRect.height() * picture.height() / scaled.height());
+      const QRectF source((scaled.width() - imageRect.width()) / 2.0 * picture.width() /
+                              scaled.width(),
+                          (scaled.height() - imageRect.height()) / 2.0 *
+                              picture.height() / scaled.height(),
+                          imageRect.width() * picture.width() / scaled.width(),
+                          imageRect.height() * picture.height() / scaled.height());
       p->drawPixmap(imageRect, picture, source);
     }
     p->restore();
@@ -305,7 +305,7 @@ QVariant CollectionCardModel::data(const QModelIndex& index, int role) const
   case Qt::DisplayRole:
     return c.name;
   case Qt::ToolTipRole:
-    return c.summary;
+    return Qt::convertFromPlainText(c.summary);
   default:
     return {};
   }
@@ -401,8 +401,9 @@ QVariant CollectionFileModel::data(const QModelIndex& index, int role) const
     } else if (role == Qt::CheckStateRole) {
       return row.selected ? Qt::Checked : Qt::Unchecked;
     } else if (role == Qt::ToolTipRole) {
-      return tr("%1 by %2\nDouble-click to open its page on Nexus")
-          .arg(row.file.modName, row.file.author);
+      return Qt::convertFromPlainText(
+          tr("%1 by %2\nDouble-click to open its page on Nexus")
+              .arg(row.file.modName, row.file.author));
     } else if (role == SortRole) {
       return row.file.modName.toLower();
     }
@@ -413,7 +414,7 @@ QVariant CollectionFileModel::data(const QModelIndex& index, int role) const
       return row.file.optional ? tr("%1 (optional)").arg(row.file.fileName)
                                : row.file.fileName;
     } else if (role == Qt::ToolTipRole) {
-      return row.file.uri;
+      return Qt::convertFromPlainText(row.file.uri);
     } else if (role == SortRole) {
       return row.file.fileName.toLower();
     }
@@ -519,6 +520,11 @@ void CollectionFileModel::reset(std::vector<Row> rows)
   endResetModel();
 }
 
+void CollectionFileModel::rowChanged(int row)
+{
+  emit dataChanged(index(row, 0), index(row, ColCount - 1));
+}
+
 void CollectionFileModel::rowsChanged()
 {
   if (!m_Rows.empty()) {
@@ -614,10 +620,9 @@ CollectionDownloader::CollectionDownloader(OrganizerCore& core, QWidget* parent)
       updatePicture();
     }
   });
-  connect(&NexusInterface::instance(), &NexusInterface::requestsChanged, this,
-          [this] {
-            updateAccount();
-          });
+  connect(&NexusInterface::instance(), &NexusInterface::requestsChanged, this, [this] {
+    updateAccount();
+  });
 
   m_SearchDelay.setSingleShot(true);
   m_SearchDelay.setInterval(400);
@@ -625,6 +630,11 @@ CollectionDownloader::CollectionDownloader(OrganizerCore& core, QWidget* parent)
 
   m_Poll.setInterval(500);
   connect(&m_Poll, &QTimer::timeout, this, &CollectionDownloader::poll);
+
+  // names and errors come from Nexus
+  for (QLabel* label : {m_Name, m_Byline, m_BrowseStatus}) {
+    label->setTextFormat(Qt::PlainText);
+  }
 
   m_Clock.start();
   updateAccount();
@@ -651,7 +661,7 @@ QWidget* CollectionDownloader::createBrowsePage()
 {
   auto* page = new QWidget;
 
-  m_BrowseTitle = new QLabel(tr("Collections for %1").arg(gameName()));
+  m_BrowseTitle   = new QLabel(tr("Collections for %1").arg(gameName()));
   QFont titleFont = m_BrowseTitle->font();
   titleFont.setPointSizeF(titleFont.pointSizeF() + 5);
   titleFont.setBold(true);
@@ -735,8 +745,8 @@ QWidget* CollectionDownloader::createDetailPage()
   nexus->setIcon(QIcon(":/MO/gui/resources/internet-web-browser.png"));
   connect(nexus, &QPushButton::clicked, this, [this] {
     if (!m_Revision.collection.slug.isEmpty()) {
-      QDesktopServices::openUrl(QUrl(NexusCollections::collectionPageUrl(
-          domain(), m_Revision.collection.slug)));
+      QDesktopServices::openUrl(QUrl(
+          NexusCollections::collectionPageUrl(domain(), m_Revision.collection.slug)));
     }
   });
 
@@ -749,8 +759,8 @@ QWidget* CollectionDownloader::createDetailPage()
   m_Picture->setFixedSize(320, 180);
   m_Picture->setAlignment(Qt::AlignCenter);
 
-  m_Name          = new QLabel;
-  QFont nameFont  = m_Name->font();
+  m_Name         = new QLabel;
+  QFont nameFont = m_Name->font();
   nameFont.setPointSizeF(nameFont.pointSizeF() + 6);
   nameFont.setBold(true);
   m_Name->setFont(nameFont);
@@ -787,7 +797,8 @@ QWidget* CollectionDownloader::createDetailPage()
 
   m_Download = new QPushButton;
   m_Download->setIcon(QIcon(":/MO/gui/resources/collections.png"));
-  connect(m_Download, &QPushButton::clicked, this, &CollectionDownloader::toggleDownload);
+  connect(m_Download, &QPushButton::clicked, this,
+          &CollectionDownloader::toggleDownload);
 
   m_Install = new QPushButton(tr("Install downloaded"));
   m_Install->setIcon(QIcon(":/MO/gui/resources/system-installer.png"));
@@ -876,8 +887,7 @@ QWidget* CollectionDownloader::createDetailPage()
   m_Files->setAlternatingRowColors(true);
   m_Files->setWordWrap(false);
   m_Files->verticalHeader()->hide();
-  m_Files->verticalHeader()->setDefaultSectionSize(
-      m_Files->fontMetrics().height() + 8);
+  m_Files->verticalHeader()->setDefaultSectionSize(m_Files->fontMetrics().height() + 8);
   m_Files->horizontalHeader()->setSectionResizeMode(CollectionFileModel::ColMod,
                                                     QHeaderView::Stretch);
   m_Files->horizontalHeader()->setSectionResizeMode(CollectionFileModel::ColFile,
@@ -906,6 +916,13 @@ QWidget* CollectionDownloader::createDetailPage()
               return;
             }
             const CollectionExternal& e = m_Revision.externals[i];
+
+            // written by the author of the collection: web links only
+            const QString scheme = QUrl(e.url).scheme().toLower();
+            if (scheme != "http" && scheme != "https") {
+              log::warn("collections: '{}' is not a web link, not opened", e.url);
+              return;
+            }
             if (e.type.compare("direct", Qt::CaseInsensitive) == 0) {
               m_Core.downloadManager()->startDownloadURLs({e.url});
             } else {
@@ -999,7 +1016,10 @@ void CollectionDownloader::openCollection(const QString& slug, int revision)
     m_StopInstall = true;
   }
 
-  m_Revision = {};
+  ++m_Generation;
+  m_InstallSkipped.clear();
+
+  m_Revision                 = {};
   m_Revision.collection.slug = slug;
   m_FileModel->reset({});
   m_Externals->clear();
@@ -1029,6 +1049,8 @@ void CollectionDownloader::openCollection(const QString& slug, int revision)
 
 void CollectionDownloader::onRevisionDone(const CollectionRevision& revision)
 {
+  ++m_Generation;
+  m_InstallSkipped.clear();
   m_Revision = revision;
 
   std::vector<CollectionFileModel::Row> rows;
@@ -1047,7 +1069,7 @@ void CollectionDownloader::onRevisionDone(const CollectionRevision& revision)
     auto* item    = new QListWidgetItem(
         QString("%1  (%2%3)")
             .arg(e.name, e.type, e.optional ? tr(", optional") : QString()));
-    item->setToolTip(e.url);
+    item->setToolTip(Qt::convertFromPlainText(e.url));
     item->setData(Qt::UserRole, i);
     m_Externals->addItem(item);
   }
@@ -1097,8 +1119,8 @@ void CollectionDownloader::updatePicture()
     m_Picture->setText(tr("No picture"));
     return;
   }
-  m_Picture->setPixmap(picture.scaled(m_Picture->size(), Qt::KeepAspectRatio,
-                                      Qt::SmoothTransformation));
+  m_Picture->setPixmap(
+      picture.scaled(m_Picture->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
 bool CollectionDownloader::loggedIn() const
@@ -1147,6 +1169,11 @@ void CollectionDownloader::poll()
     return;
   }
 
+  // nothing to show and nothing to do
+  if (!isVisible() && !m_Running && !m_Installing && !m_AutoInstall->isChecked()) {
+    return;
+  }
+
   DownloadManager* dm = m_Core.downloadManager();
   const qint64 now    = m_Clock.elapsed();
 
@@ -1157,7 +1184,16 @@ void CollectionDownloader::poll()
   for (int i = 0; i < count; ++i) {
     const ModRepositoryFileInfo* info = dm->getFileInfo(i);
     if (info != nullptr && info->modID > 0 && info->fileID > 0) {
-      byFile[{info->modID, info->fileID}] = i;
+      // a file can be there twice: one that stopped does not hide a good one
+      const auto stopped = [dm](int download) {
+        const auto state = dm->getState(download);
+        return state == DownloadManager::STATE_CANCELED ||
+               state == DownloadManager::STATE_ERROR;
+      };
+      const auto [it, added] = byFile.try_emplace({info->modID, info->fileID}, i);
+      if (!added && (stopped(it->second) || !stopped(i))) {
+        it->second = i;
+      }
     }
     byName.insert(dm->getFileName(i).toLower(), i);
   }
@@ -1176,6 +1212,13 @@ void CollectionDownloader::poll()
       const auto files = ModInfo::getByIndex(i)->installedFiles();
       m_InstalledFiles.insert(files.begin(), files.end());
     }
+  }
+
+  // what is shown now, to repaint only the rows that change
+  std::vector<std::tuple<Status, int, QString>> shown;
+  shown.reserve(rows.size());
+  for (const auto& row : rows) {
+    shown.emplace_back(row.status, row.percent, row.detail);
   }
 
   std::vector<bool> queued(rows.size(), false);
@@ -1252,15 +1295,23 @@ void CollectionDownloader::poll()
     advanceQueue();
   }
 
-  m_FileModel->rowsChanged();
+  for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
+    if (shown[r] != std::tie(rows[r].status, rows[r].percent, rows[r].detail)) {
+      m_FileModel->rowChanged(r);
+    }
+  }
   updateTotals();
 
   if (m_AutoInstall->isChecked() && !m_Installing) {
-    const bool ready = std::any_of(rows.begin(), rows.end(), [](const auto& row) {
-      return row.selected && row.status == Status::Downloaded;
-    });
-    if (ready) {
-      QTimer::singleShot(0, this, &CollectionDownloader::installDownloaded);
+    for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
+      // an install canceled by the user is not started again on its own
+      if (rows[r].selected && rows[r].status == Status::Downloaded &&
+          rows[r].download >= 0 && m_InstallSkipped.count(r) == 0) {
+        QTimer::singleShot(0, this, [this] {
+          startInstalls();
+        });
+        break;
+      }
     }
   }
 }
@@ -1429,6 +1480,7 @@ void CollectionDownloader::openNextPage()
     m_BrowserRow = r;
     m_AskedAt[r] = m_Clock.elapsed();
     row.status   = Status::Browser;
+    m_FileModel->rowChanged(r);
     QDesktopServices::openUrl(
         QUrl(NexusCollections::filePageUrl(domain(), row.file.modId, row.file.fileId)));
     return;
@@ -1456,12 +1508,19 @@ void CollectionDownloader::skipCurrent()
 
 void CollectionDownloader::installDownloaded()
 {
+  if (!m_Installing) {
+    m_InstallSkipped.clear();
+    startInstalls();
+  }
+}
+
+void CollectionDownloader::startInstalls()
+{
   if (m_Installing) {
     return;
   }
   m_Installing  = true;
   m_StopInstall = false;
-  m_InstallSkipped.clear();
   updateAccount();
   installNext();
 }
@@ -1500,7 +1559,14 @@ void CollectionDownloader::installNext()
   const int download = next->download;
   const int row      = static_cast<int>(next - rows.begin());
 
+  // the installer runs the event loop: another collection can be opened meanwhile
+  const int generation   = m_Generation;
   const ModInfo::Ptr mod = m_Core.installDownload(download);
+  if (generation != m_Generation) {
+    QTimer::singleShot(0, this, &CollectionDownloader::installNext);
+    return;
+  }
+
   if (!mod) {
     // canceled or failed: not asked again in this pass
     log::debug("collections: install of '{}' did not finish",
@@ -1508,6 +1574,7 @@ void CollectionDownloader::installNext()
     m_InstallSkipped.insert(row);
   }
   m_FileModel->rows()[row].status = Status::Missing;
+  m_FileModel->rowChanged(row);
 
   QTimer::singleShot(0, this, &CollectionDownloader::installNext);
 }

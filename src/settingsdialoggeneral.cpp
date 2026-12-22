@@ -364,29 +364,34 @@ void GeneralSettingsTab::saveIcon()
 
   QDir base(settings().paths().base());
 
-  // one icon per instance: the one copied before goes
-  for (const QString& old : base.entryList({"window_icon.*"}, QDir::Files)) {
-    if (!m_iconSource.isEmpty() &&
-        QFileInfo(m_iconSource) == QFileInfo(base.absoluteFilePath(old))) {
-      continue;
-    }
-    QFile::remove(base.absoluteFilePath(old));
-  }
-
-  if (m_iconSource.isEmpty()) {
-    settings().interface().setWindowIcon({});
-  } else {
-    const QString name = "window_icon." + QFileInfo(m_iconSource).suffix().toLower();
-    const QString to   = base.absoluteFilePath(name);
+  // copied before the old one goes, which stays if the copy fails
+  QString name;
+  if (!m_iconSource.isEmpty()) {
+    name             = "window_icon." + QFileInfo(m_iconSource).suffix().toLower();
+    const QString to = base.absoluteFilePath(name);
     if (QFileInfo(m_iconSource) != QFileInfo(to)) {
+      const QString fresh = base.absoluteFilePath("new_" + name);
+      QFile::remove(fresh);
+      if (!QFile::copy(m_iconSource, fresh)) {
+        log::error("cannot copy the window icon '{}' to '{}'", m_iconSource, fresh);
+        return;
+      }
       QFile::remove(to);
-      if (!QFile::copy(m_iconSource, to)) {
-        log::error("cannot copy the window icon '{}' to '{}'", m_iconSource, to);
+      if (!QFile::rename(fresh, to)) {
+        log::error("cannot rename the window icon '{}' to '{}'", fresh, to);
+        QFile::remove(fresh);
         return;
       }
     }
-    settings().interface().setWindowIcon(name);
   }
+
+  // one icon per instance
+  for (const QString& old : base.entryList({"window_icon.*"}, QDir::Files)) {
+    if (old.compare(name, Qt::CaseInsensitive) != 0) {
+      QFile::remove(base.absoluteFilePath(old));
+    }
+  }
+  settings().interface().setWindowIcon(name);
 
   applyWindowIcon(settings());
   applyPinnedIcon(settings());

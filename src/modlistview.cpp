@@ -688,6 +688,13 @@ void ModListView::onForeignItemsDropped(const QByteArray& data, int priority)
   QStringList skipped;
   std::vector<const ModListDropInfo::Item*> todo;
   for (const auto& item : items) {
+    // the name comes from another program: a folder of the mods folder, nothing else
+    QString checkedName = item.name;
+    if (!fixDirectoryName(checkedName) || checkedName != item.name) {
+      log::warn("dropped mod '{}' ignored, not a mod name", item.name);
+      missing.append(item.name);
+      continue;
+    }
     if (!QFileInfo(item.path).isDir()) {
       missing.append(item.name);
     } else if (m_core->modList()->getMod(item.name) != nullptr ||
@@ -729,6 +736,9 @@ void ModListView::onForeignItemsDropped(const QByteArray& data, int priority)
       if (copy.result()) {
         copied.push_back(item);
       } else {
+        // the folder did not exist before: a partial copy would look like a mod
+        log::error("cannot copy '{}' to '{}'", source, target);
+        QDir(target).removeRecursively();
         missing.append(item->name);
       }
     }
