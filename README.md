@@ -170,6 +170,13 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
     that finds no block notes nothing. `usvfsTraceSave` writes the list to a file, one
     path per line. Mod Organizer Astral Forge keeps the list of each program and reads
     those files ahead the next time it starts.
+12. **The tree kept in a file.** `usvfsSaveMappings` (new export, forge.19) writes the
+    trees of the instance to a file, and `usvfsLoadMappings` puts them back instead of
+    linking everything again. The blocks are compressed and read by four threads. The
+    file holds a checksum, the build of the DLL that wrote it and an identifier the
+    caller gives: another DLL, another identifier or a damaged file is refused and the
+    current tree stays as it was. The caller has to check that the folders the tree was
+    built from have not changed.
 
 ## Measured
 

@@ -779,6 +779,89 @@ TEST_F(USVFSTestAuto, CanCreateMultipleLinks)
                      FILE_ATTRIBUTE_DIRECTORY);
 }
 
+namespace
+{
+std::string dumpOfTree()
+{
+  size_t size = 0;
+  usvfsCreateVFSDump(nullptr, &size);
+  std::string dump(size + 1, '\0');
+  size = dump.size();
+  usvfsCreateVFSDump(dump.data(), &size);
+  dump.resize(strnlen(dump.data(), dump.size()));
+  return dump;
+}
+}  // namespace
+
+TEST_F(USVFSTestAuto, SavedMappingsLoadAsTheyWere)
+{
+  wchar_t temp[MAX_PATH];
+  ASSERT_NE(0u, GetTempPathW(MAX_PATH, temp));
+  const std::wstring file =
+      std::wstring(temp) + L"usvfs_tree_" + std::to_wstring(GetCurrentProcessId());
+  const BYTE id[16]    = {1, 2, 3};
+  const BYTE other[16] = {1, 2, 4};
+
+  usvfsClearVirtualMappings();
+  // enough to fill several blocks: the tree starts at 4 MiB
+  std::wstring listing;
+  for (int d = 0; d < 40; ++d) {
+    const std::wstring dir = L"folder" + std::to_wstring(d) + L"\\";
+    listing += dir + L'\0';
+    for (int f = 0; f < 500; ++f) {
+      listing += dir + L"file" + std::to_wstring(f) + (f % 50 ? L".txt" : L".dll") +
+                 L'\0';
+    }
+  }
+  listing += L'\0';
+  ASSERT_EQ(TRUE, usvfsVirtualLinkDirectoryListing(
+                      REAL_DIRW, LR"(C:\logs)", LINKFLAG_RECURSIVE, listing.c_str()));
+  ASSERT_EQ(TRUE, usvfsVirtualLinkFile(REAL_FILEW, LR"(C:\np.exe)", 0));
+  const std::string before = dumpOfTree();
+  ASSERT_GT(before.size(), 500000u);
+
+  // a cancelled save leaves nothing
+  const volatile LONG cancel = 1;
+  EXPECT_EQ(FALSE, usvfsSaveMappings(file.c_str(), id, &cancel));
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES, GetFileAttributesW(file.c_str()));
+
+  ASSERT_EQ(TRUE, usvfsSaveMappings(file.c_str(), id, nullptr));
+
+  // published links, then others, are both replaced
+  usvfsPublishMappings();
+  usvfsClearVirtualMappings();
+  ASSERT_NE(before, dumpOfTree());
+  EXPECT_EQ(FALSE, usvfsLoadMappings(file.c_str(), other));
+  ASSERT_EQ(TRUE, usvfsLoadMappings(file.c_str(), id));
+  EXPECT_EQ(before, dumpOfTree());
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(LR"(C:\np.exe)"));
+
+  // the loaded tree takes links, grows, and is published like another
+  usvfsPublishMappings();
+  EXPECT_EQ(before, dumpOfTree());
+  ASSERT_EQ(TRUE, usvfsVirtualLinkFile(REAL_FILEW, LR"(C:\np2.exe)", 0));
+  ASSERT_EQ(TRUE, usvfsVirtualLinkReserve(200000, 10000000));
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(LR"(C:\np2.exe)"));
+
+  // a damaged file is refused, and the links can be made again
+  {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    SetFilePointer(h, 20000, nullptr, FILE_BEGIN);
+    const char junk[64] = "junk";
+    DWORD n             = 0;
+    WriteFile(h, junk, sizeof(junk), &n, nullptr);
+    CloseHandle(h);
+  }
+  EXPECT_EQ(FALSE, usvfsLoadMappings(file.c_str(), id));
+  usvfsClearVirtualMappings();
+  EXPECT_EQ(TRUE, usvfsVirtualLinkFile(REAL_FILEW, LR"(C:\np3.exe)", 0));
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(LR"(C:\np3.exe)"));
+
+  DeleteFileW(file.c_str());
+}
+
 int main(int argc, char** argv)
 {
   using namespace test;

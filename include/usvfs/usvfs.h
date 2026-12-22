@@ -78,6 +78,26 @@ extern "C"
   DLLEXPORT void WINAPI usvfsPublishMappings();
 
   /**
+   * Writes the current links to a file, for usvfsLoadMappings. Nothing may change them
+   * meanwhile: call it when no process of the VFS runs, and link nothing until it
+   * returns. id tells what they were made from, 16 bytes of the caller's choice. When
+   * cancel is given, it is looked at every few milliseconds, and the call stops when it
+   * is not 0. FALSE when the file was not written, any file of that name being left as
+   * it was then.
+   */
+  DLLEXPORT BOOL WINAPI usvfsSaveMappings(LPCWSTR file, const BYTE* id,
+                                          const volatile LONG* cancel);
+
+  /**
+   * Replaces the links by those of a file usvfsSaveMappings wrote with the same id. As
+   * for links made after a clear, processes see them once they are published. The caller
+   * checks that the files on the disk are still those that were linked. FALSE when the
+   * file is not one of this build of the DLL and this id, or is damaged: link again
+   * after a clear then.
+   */
+  DLLEXPORT BOOL WINAPI usvfsLoadMappings(LPCWSTR file, const BYTE* id);
+
+  /**
    * Starts a new list of the files the processes of the VFS open through it to read:
    * the files the VFS rerouted, in the order they were first opened, each once.
    * Processes started from now on note them; processes already running note them only

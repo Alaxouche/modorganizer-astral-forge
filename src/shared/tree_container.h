@@ -178,6 +178,61 @@ public:
   }
 
   /**
+   * @brief replaces the tree by the copy of one: a new block of size bytes, which
+   * fill(address) fills with what getBuffer() gave for a block of the same size. The
+   * other processes keep the tree they use until publish(), as after clear().
+   * @return false, with the tree as it was, when there is no such block or fill
+   * returns false
+   **/
+  template <typename F>
+  bool replaceWithImage(size_t size, F&& fill)
+  {
+    if (m_TreeMeta->outdated) {
+      reassign();
+    }
+
+    // the size of a block is a whole number of pages, less what boost keeps before the
+    // address
+    const size_t request = (size + 4095) / 4096 * 4096;
+    std::string name     = m_SHMName;
+    std::shared_ptr<SharedMemoryT> shm;
+    for (int i = 0; i < 100 && !shm; ++i) {
+      name = followupName(name);
+      shm.reset(createSHM(name, request));
+    }
+    if (!shm || shm->get_size() != size || !fill(shm->get_address())) {
+      return false;
+    }
+
+    TreeMeta* meta = shm->find<TreeMeta>("Meta").first;
+    if (meta == nullptr) {
+      return false;
+    }
+    // as they were in the process that made the copy
+    meta->referenceCount = 0;
+    meta->outdated       = false;
+    increaseRefCount(meta);
+
+    if (m_PendingMeta == nullptr) {
+      m_PendingSHM  = m_SHM;
+      m_PendingMeta = m_TreeMeta;
+      m_PendingName = m_SHMName;
+    } else if (unassign(m_SHM, m_TreeMeta)) {
+      // a block not published yet, only used here
+      bi::shared_memory_object::remove(m_SHMName.c_str());
+    }
+
+    m_SHM      = shm;
+    m_TreeMeta = meta;
+    m_SHMName  = name;
+    bumpTreeGeneration();
+
+    spdlog::get("usvfs")->info("{0} filled from a copy, {1} stays published",
+                               m_SHMName, m_PendingName);
+    return true;
+  }
+
+  /**
    * @brief makes the block filled since clear() the one of every process: the block it
    * replaces is marked outdated, so the processes using it move to the newest block the
    * next time they read the tree, and it goes once the last of them has left it
@@ -336,6 +391,30 @@ public:
   {
     buffer     = m_SHM->get_address();
     bufferSize = m_SHM->get_size();
+  }
+
+  /**
+   * @brief the part of the buffer that the largest free area holds, whose content means
+   * nothing: a block is made large enough for what it is to hold, and most of its end is
+   * never written. Nothing else may use the tree meanwhile.
+   * @return first and last offset, both 0 when there is no such area
+   **/
+  std::pair<size_t, size_t> unusedRange()
+  {
+    constexpr size_t Least = 4 * 1024 * 1024;
+    const auto address     = reinterpret_cast<uintptr_t>(m_SHM->get_address());
+    for (size_t n = m_SHM->get_free_memory(); n > Least; n -= n / 8) {
+      // only a free area of that size can hold it; what the allocator keeps about a free
+      // area is at its very ends
+      const size_t wanted = n - n / 64;
+      void* area          = m_SHM->allocate(wanted, std::nothrow);
+      if (area != nullptr) {
+        const size_t first = reinterpret_cast<uintptr_t>(area) - address;
+        m_SHM->deallocate(area);
+        return {first + 4096, first + wanted - 4096};
+      }
+    }
+    return {0, 0};
   }
 
 private:

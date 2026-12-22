@@ -24,6 +24,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include "redirectiontree.h"
 #include "hooks/trace.h"
 #include "stats.h"
+#include "treeimage.h"
 #include "usvfs_version.h"
 #include "usvfsparametersprivate.h"
 #include <inject.h>
@@ -656,6 +657,40 @@ void WINAPI usvfsPublishMappings()
 {
   if (context != nullptr) {
     context->publishTrees();
+  }
+}
+
+BOOL WINAPI usvfsSaveMappings(LPCWSTR file, const BYTE* id, const volatile LONG* cancel)
+{
+  if (context == nullptr || file == nullptr || id == nullptr) {
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+  }
+  try {
+    BYTE copy[usvfs::treeimage::IdSize];
+    std::copy_n(id, std::size(copy), copy);
+    return usvfs::treeimage::save(*context, file, copy, cancel) ? TRUE : FALSE;
+  } catch (const std::exception& e) {
+    spdlog::get("usvfs")->error("failed to save the tree: {}", e.what());
+    SetLastError(ERROR_INVALID_DATA);
+    return FALSE;
+  }
+}
+
+BOOL WINAPI usvfsLoadMappings(LPCWSTR file, const BYTE* id)
+{
+  if (context == nullptr || file == nullptr || id == nullptr) {
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+  }
+  try {
+    BYTE copy[usvfs::treeimage::IdSize];
+    std::copy_n(id, std::size(copy), copy);
+    return usvfs::treeimage::load(*context, file, copy) ? TRUE : FALSE;
+  } catch (const std::exception& e) {
+    spdlog::get("usvfs")->error("failed to load the tree: {}", e.what());
+    SetLastError(ERROR_INVALID_DATA);
+    return FALSE;
   }
 }
 
