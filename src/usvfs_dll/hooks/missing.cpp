@@ -43,7 +43,7 @@ namespace
     bool missing;            // its own path is not on the disk
     bool sourceIsDirectory;  // the directory it is rerouted to is
     bool sourceChecked;      // sourceIsDirectory was asked
-    uint64_t changes;
+    LONG64 diskChanges;      // of every process of the instance
     LONG64 generation;
     ULONGLONG time;
   };
@@ -217,20 +217,21 @@ namespace
     return result;
   }
 
-  // what the disk says of a path, asked again once the process has changed a file, the
-  // tree has changed or the time to keep it has passed
+  // what the disk says of a path, asked again once a process of the instance has
+  // created, removed or renamed a file, the tree has changed or the time to keep it has
+  // passed
   Checked checked(const std::wstring& path, const std::wstring* source, ULONGLONG ttl)
   {
-    const std::wstring key  = ush::to_upper(std::wstring(path));
-    const uint64_t changes  = usvfs::listing::changeCount();
-    const LONG64 generation = ush::treeGeneration();
-    const ULONGLONG now     = GetTickCount64();
+    const std::wstring key   = ush::to_upper(std::wstring(path));
+    const LONG64 diskChanges = ush::diskChanges();
+    const LONG64 generation  = ush::treeGeneration();
+    const ULONGLONG now      = GetTickCount64();
     {
       std::shared_lock lock(g_Mutex);
       const auto iter = g_Checked.find(key);
       if (iter == g_Checked.end()) {
         USVFS_COUNT("missing.new");
-      } else if (iter->second.changes != changes) {
+      } else if (iter->second.diskChanges != diskChanges) {
         USVFS_COUNT("missing.changed");
       } else if (iter->second.generation != generation) {
         USVFS_COUNT("missing.tree");
@@ -246,13 +247,12 @@ namespace
     }
     // what another process of the instance found
     const ULONGLONG sharedKey = keyOf(key);
-    const LONG64 diskChanges  = ush::diskChanges();
     if (auto shared = sharedFind(sharedKey, diskChanges, generation, now, ttl);
         shared && (source == nullptr || !shared->missing || shared->sourceChecked)) {
       USVFS_COUNT("missing.shared");
-      shared->changes    = changes;
-      shared->generation = generation;
-      shared->time       = now;
+      shared->diskChanges = diskChanges;
+      shared->generation  = generation;
+      shared->time        = now;
       std::unique_lock lock(g_Mutex);
       if (g_Checked.size() >= 16384) {
         g_Checked.clear();
@@ -261,10 +261,10 @@ namespace
       return *shared;
     }
 
-    Checked fresh    = check(path, source);
-    fresh.changes    = changes;
-    fresh.generation = generation;
-    fresh.time       = now;
+    Checked fresh     = check(path, source);
+    fresh.diskChanges = diskChanges;
+    fresh.generation  = generation;
+    fresh.time        = now;
     sharedStore(sharedKey, fresh, diskChanges, generation, now);
     {
       std::unique_lock lock(g_Mutex);

@@ -129,9 +129,11 @@ namespace
         ++b;
       if (b < end && t[b] != ';') {
         if (t[b] == '[') {
-          size_t close = t.find(']', b + 1);
-          if (close == std::string::npos || close > end) {
-            close = end;
+          const void* found = std::memchr(t.data() + b + 1, ']', end - b - 1);
+          size_t close =
+              found == nullptr ? end : static_cast<const char*>(found) - t.data();
+          if (close == end) {
+            // no ']' on the line: the rest of it is the name, as Windows reads it
           } else if (std::memchr(t.data() + close + 1, ']', end - close - 1)) {
             return false;  // which ']' ends the name is unknown
           }
@@ -141,8 +143,8 @@ namespace
               folded(std::string_view(t).substr(nb, ne - nb)));
           section = inserted ? &it->second : nullptr;  // a later one is not read
         } else if (section) {
-          const size_t eq = t.find('=', b);
-          if (eq != std::string::npos && eq < end) {
+          if (const void* found = std::memchr(t.data() + b, '=', end - b)) {
+            const size_t eq = static_cast<const char*>(found) - t.data();
             size_t kb = b, ke = eq, vb = eq + 1, ve = end;
             trim(t, kb, ke);
             trim(t, vb, ve);
@@ -418,7 +420,7 @@ std::optional<DWORD> getStringA(LPCSTR section, LPCSTR key, LPCSTR defaultValue,
     return std::nullopt;
   }
   if (n)
-    std::memcpy(out, defaultValue, n);
+    std::memmove(out, defaultValue, n);
   out[n] = '\0';
   ++g_answered;
   ::SetLastError(ERROR_FILE_NOT_FOUND);
@@ -467,7 +469,7 @@ std::optional<DWORD> getStringW(LPCWSTR section, LPCWSTR key, LPCWSTR defaultVal
     return std::nullopt;
   }
   if (n)
-    std::memcpy(out, defaultValue, n * sizeof(wchar_t));
+    std::memmove(out, defaultValue, n * sizeof(wchar_t));
   out[n] = L'\0';
   ++g_answered;
   ::SetLastError(ERROR_FILE_NOT_FOUND);

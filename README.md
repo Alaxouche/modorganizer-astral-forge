@@ -23,9 +23,13 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
    extender plugins list it again and again while it starts. A listing is now made whole
    on the first query of a handle, each source directory read once (on threads of the
    process pool when there are many), then handed out from memory. It is kept for the
-   next handles of the same directory while the process has changed no file, the tree of
-   the instance has not changed and `USVFS_DIRCACHE_TTL_MS` (30 s by default, `0` turns
-   this off) has not passed.
+   next handles of the same directory while the process has changed no file, no process
+   of the instance has created, removed or renamed one, the tree of the instance has not
+   changed and `USVFS_DIRCACHE_TTL_MS` (30 s by default, `0` turns this off) has not
+   passed. The further parts of a listing are handed out without looking the path of the
+   directory up again. The threads that help reading the sources are waited for only once
+   they run: a program that kept every thread of its pool busy could wait for them
+   without end before forge.18.
 2. **A shared lock for readers.** The hook context was taken exclusively for reading
    too, so the threads of a game ran their file calls one at a time. Readers now share
    it; closing a handle no longer takes it at all.
@@ -125,9 +129,11 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
    for one such name (`FindFirstFileEx` without wildcards) goes straight to the one
    folder that can have it instead of building a listing of the virtual folder first, and a search
    for one name the tree has no longer reads the folder's own entries, which the tree's
-   entry replaces. What is known of a folder is kept while the process has changed no
-   file, the tree has not changed and `USVFS_MISSING_TTL_MS` (30 s by default, `0`
-   turns this off) has not passed. The same answer is given under a folder of the tree
+   entry replaces. What is known of a folder is kept while no process of the
+   instance has created, removed or renamed a file or a folder, the tree has not changed
+   and `USVFS_MISSING_TTL_MS` (30 s by default, `0` turns this off) has not passed.
+   Before forge.18 a process forgot it each time it wrote into a file, a log for
+   instance. The same answer is given under a folder of the tree
    that is on the disk when the next name is on neither and more names follow: the game
    asks for `Interface\...`, `meshes\...` or `SKSE\...` in its own folder before its
    data folder, and its own folder has none of them; that folder is checked on the disk
@@ -140,7 +146,9 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
    the game from its loader) finds there what the others already checked instead of
    asking the disk again. An entry holds while no process of the instance has created,
    removed or renamed a file or a folder through the hooks (a counter they share), the
-   tree has not changed and `USVFS_MISSING_TTL_MS` has not passed.
+   tree has not changed and `USVFS_MISSING_TTL_MS` has not passed. Since forge.18 the
+   counter moves when a file is really created, or when a handle that can delete or
+   rename is closed, and no longer each time an existing file is opened for writing.
 9. **One name looked up, not every name compared.** The tree matched a search pattern
    against every entry of the directory, even a pattern without wildcards: a search for
    one texture in a folder of 20,000 compared 20,000 names (4 to 7 ms). A plain ASCII

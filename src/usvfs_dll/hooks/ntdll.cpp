@@ -41,6 +41,10 @@ using usvfs::UnicodeString;
 #define FILE_OVERWRITE_IF 0x00000005
 #define FILE_MAXIMUM_DISPOSITION 0x00000005
 
+// IO_STATUS_BLOCK::Information after a create
+#define FILE_SUPERSEDED 0x00000000
+#define FILE_CREATED 0x00000002
+
 template <typename T>
 using unique_ptr_deleter = std::unique_ptr<T, void (*)(T*)>;
 
@@ -149,9 +153,9 @@ private:
 
 HandleTracker ntdllHandleTracker;
 
-// Whether the attributes name a stream of the file a handle has open: a name relative to
-// that handle that starts with a colon (":Zone.Identifier:$DATA"). CopyFile creates the
-// streams of the copy this way, relative to the handle of the new file.
+// Whether the attributes name a stream of the file a handle has open: a name relative
+// to that handle that starts with a colon (":Zone.Identifier:$DATA"). CopyFile creates
+// the streams of the copy this way, relative to the handle of the new file.
 bool isStreamOfHandle(const OBJECT_ATTRIBUTES* objectAttributes)
 {
   if (objectAttributes == nullptr || objectAttributes->RootDirectory == nullptr) {
@@ -210,8 +214,8 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
   result.path       = inPath;
   result.redirected = false;
 
-  // the lookup skips the 4 characters of the "\??\" prefix: a shorter name (one relative
-  // to a handle the tracker does not know) has nothing to look up
+  // the lookup skips the 4 characters of the "\??\" prefix: a shorter name (one
+  // relative to a handle the tracker does not know) has nothing to look up
   if (callContext.active() && result.path.size() >= 4) {
     // see if the file exists in the redirection tree
     LPCWSTR widePath = static_cast<LPCWSTR>(result.path) + 4;
@@ -374,7 +378,8 @@ struct OpenInfo
 // without its file; here an untracked handle left ":stream" alone, taken relative to
 // the current directory.)
 void trackOpenedFile(HANDLE handle, OpenInfo& info, POBJECT_ATTRIBUTES attributes,
-                     ACCESS_MASK access, ULONG disposition, ULONG options)
+                     ACCESS_MASK access, ULONG disposition, ULONG options,
+                     const IO_STATUS_BLOCK* ioStatus)
 {
   constexpr ACCESS_MASK changing = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA |
                                    FILE_WRITE_ATTRIBUTES | DELETE | GENERIC_WRITE |
@@ -396,7 +401,14 @@ void trackOpenedFile(HANDLE handle, OpenInfo& info, POBJECT_ATTRIBUTES attribute
     ntdllHandleTracker.insert(handle, info.path);
   }
   if (writable) {
-    usvfs::listing::noteWritableHandle(handle);
+    constexpr ACCESS_MASK moving = DELETE | GENERIC_ALL | MAXIMUM_ALLOWED;
+    const bool created =
+        disposition != FILE_OPEN && disposition != FILE_OVERWRITE &&
+        (ioStatus == nullptr || ioStatus->Information == FILE_CREATED ||
+         ioStatus->Information == FILE_SUPERSEDED);
+    const bool mayMove =
+        (access & moving) != 0 || (options & FILE_DELETE_ON_CLOSE) != 0;
+    usvfs::listing::noteWritableHandle(handle, created, mayMove);
   }
 }
 int NextDividableBy(int number, int divider)
@@ -696,6 +708,15 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFile(
         Length, FileInformationClass, ReturnSingleEntry, FileName, RestartScan);
   }
 
+  if (Event == nullptr && ApcRoutine == nullptr && !RestartScan) {
+    NTSTATUS answered = STATUS_SUCCESS;
+    if (usvfs::listing::queryNext(FileHandle, IoStatusBlock, FileInformation, Length,
+                                  FileInformationClass, ReturnSingleEntry != FALSE,
+                                  answered)) {
+      return answered;
+    }
+  }
+
   {
     std::wstring dirPath;
     const bool hasSearchPath = usvfs::listing::searchPath(FileHandle, dirPath);
@@ -876,6 +897,16 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFileEx(
     return ::NtQueryDirectoryFileEx(FileHandle, Event, ApcRoutine, ApcContext,
                                     IoStatusBlock, FileInformation, Length,
                                     FileInformationClass, QueryFlags, FileName);
+  }
+
+  if (Event == nullptr && ApcRoutine == nullptr &&
+      (QueryFlags & ~ULONG(SL_RETURN_SINGLE_ENTRY)) == 0) {
+    NTSTATUS answered = STATUS_SUCCESS;
+    if (usvfs::listing::queryNext(
+            FileHandle, IoStatusBlock, FileInformation, Length, FileInformationClass,
+            (QueryFlags & SL_RETURN_SINGLE_ENTRY) != 0, answered)) {
+      return answered;
+    }
   }
 
   {
@@ -1431,7 +1462,7 @@ NTSTATUS WINAPI usvfs::hook_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAc
                                        IoStatusBlock, ShareAccess, OpenOptions, info);
   if (res >= 0 && ObjectAttributes && FileHandle) {
     trackOpenedFile(*FileHandle, info, ObjectAttributes, DesiredAccess, FILE_OPEN,
-                    OpenOptions);
+                    OpenOptions, IoStatusBlock);
   }
   return res;
 }
@@ -1636,7 +1667,7 @@ NTSTATUS WINAPI usvfs::hook_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK Desired
                                          EaBuffer, EaLength, info);
   if (res >= 0 && ObjectAttributes && FileHandle) {
     trackOpenedFile(*FileHandle, info, ObjectAttributes, DesiredAccess,
-                    CreateDisposition, CreateOptions);
+                    CreateDisposition, CreateOptions, IoStatusBlock);
   }
   return res;
 }

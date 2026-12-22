@@ -7,7 +7,7 @@ namespace usvfs::shared
 
 void attachTreeGeneration(const char* instanceName)
 {
-  if (g_TreeGeneration != nullptr || instanceName == nullptr) {
+  if (g_TreeGeneration != &g_OwnTreeGeneration || instanceName == nullptr) {
     return;
   }
 

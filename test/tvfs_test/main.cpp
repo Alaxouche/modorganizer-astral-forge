@@ -41,6 +41,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <hooks/ntdll.h>
 #include <hooks/trace.h>
 #include <logging.h>
+#include <treegeneration.h>
 #include <stringcast.h>
 #include <unicodestring.h>
 #include <usvfs.h>
@@ -707,6 +708,52 @@ TEST_F(USVFSTest, StreamOfUntrackedHandleIsNotRerouted)
   ASSERT_EQ(STATUS_SUCCESS, streamRes);
   ASSERT_TRUE(streamOnCopy);
   ASSERT_TRUE(overwriteEmpty);
+}
+
+// what the processes found missing on the disk stays known while files are only written:
+// creating a file, or closing a handle that can rename or delete one, ends it
+TEST_F(USVFSTest, DiskChangesAreCreationsRenamesAndDeletions)
+{
+  // the instance of the other tests: a process keeps the counters of its first one
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> ctx(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  usvfs::shared::attachTreeGeneration("usvfs_test");
+
+  wchar_t temp[MAX_PATH] = {};
+  ASSERT_NE(0u, GetTempPathW(MAX_PATH, temp));
+  const std::wstring path = std::wstring(temp) + L"usvfs_disk_changes_test.txt";
+  DeleteFileW(path.c_str());
+
+  const auto openAndClose = [&](ACCESS_MASK access, LONG64& opened, LONG64& closed) {
+    const LONG64 before = usvfs::shared::diskChanges();
+    HANDLE file         = INVALID_HANDLE_VALUE;
+    const NTSTATUS res  = hooked_NtCreateFile(nullptr, path, access, kOverwriteIf, &file);
+    opened              = usvfs::shared::diskChanges() - before;
+    if (file != INVALID_HANDLE_VALUE) {
+      usvfs::hook_NtClose(file);
+    }
+    closed = usvfs::shared::diskChanges() - before - opened;
+    return res;
+  };
+
+  LONG64 opened = 0, closed = 0;
+  const NTSTATUS created = openAndClose(FILE_GENERIC_WRITE, opened, closed);
+  EXPECT_GT(opened, 0);
+  EXPECT_EQ(0, closed);
+
+  const NTSTATUS written = openAndClose(FILE_GENERIC_WRITE, opened, closed);
+  EXPECT_EQ(0, opened);
+  EXPECT_EQ(0, closed);
+
+  const NTSTATUS movable = openAndClose(FILE_GENERIC_WRITE | DELETE, opened, closed);
+  EXPECT_EQ(0, opened);
+  EXPECT_GT(closed, 0);
+
+  DeleteFileW(path.c_str());
+  EXPECT_EQ(STATUS_SUCCESS, created);
+  EXPECT_EQ(STATUS_SUCCESS, written);
+  EXPECT_EQ(STATUS_SUCCESS, movable);
 }
 
 TEST_F(USVFSTestAuto, CannotCreateLinkToFileInNonexistantDirectory)

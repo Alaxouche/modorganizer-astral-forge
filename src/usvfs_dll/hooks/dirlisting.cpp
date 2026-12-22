@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstring>
 #include <memory>
@@ -203,7 +204,7 @@ namespace
 
   HandleMap<std::wstring> g_SearchPaths;
   HandleMap<std::shared_ptr<HandleState>> g_States;
-  HandleMap<bool> g_Writable;
+  HandleMap<bool> g_Writable;  // true: files can be renamed or deleted through it
 
   std::atomic<uint64_t> g_Changes{0};
 
@@ -214,6 +215,7 @@ namespace
   {
     std::shared_ptr<const Listing> listing;  // null: not virtual
     uint64_t changes;
+    LONG64 diskChanges;  // of every process of the instance
     LONG64 generation;
     ULONGLONG time;
   };
@@ -243,7 +245,8 @@ namespace
       return std::nullopt;
     }
     const Kept& kept = iter->second;
-    if (kept.changes != g_Changes.load() || kept.generation != ush::treeGeneration() ||
+    if (kept.changes != g_Changes.load() || kept.diskChanges != ush::diskChanges() ||
+        kept.generation != ush::treeGeneration() ||
         GetTickCount64() - kept.time > keepFor()) {
       return std::nullopt;
     }
@@ -251,13 +254,13 @@ namespace
   }
 
   void keep(const std::wstring& key, const std::shared_ptr<const Listing>& listing,
-            uint64_t changes, LONG64 generation)
+            uint64_t changes, LONG64 diskChanges, LONG64 generation)
   {
     std::unique_lock lock(g_KeptMutex);
     if (g_Kept.size() >= 4096) {
       g_Kept.clear();
     }
-    g_Kept[key] = Kept{listing, changes, generation, GetTickCount64()};
+    g_Kept[key] = Kept{listing, changes, diskChanges, generation, GetTickCount64()};
   }
 
   // ---------------------------------------------------------------------------
@@ -311,7 +314,9 @@ namespace
   {
     std::wstring ntPath = path;
     std::replace(ntPath.begin(), ntPath.end(), L'/', L'\\');
-    while (ntPath.size() > 3 && ntPath.back() == L'\\') {
+    // not the one of a drive (\\?\C:\): without it the name is the volume itself
+    while (ntPath.size() > 3 && ntPath.back() == L'\\' &&
+           ntPath[ntPath.size() - 2] != L':') {
       ntPath.pop_back();
     }
     if (!ush::startswith(ntPath.c_str(), LR"(\??\)")) {
@@ -469,8 +474,14 @@ namespace
     FILE_INFORMATION_CLASS fileInformationClass;
     const Layout* layout;
     std::atomic<size_t> next{0};
-    std::atomic<unsigned> helpersLeft{0};
-    HANDLE helpersDone = nullptr;
+
+    // The helpers share this, not the caller's stack: one that the pool starts once the
+    // caller is done finds it closed and leaves. The caller waits only for those that
+    // are reading, never for a place in a pool the program keeps busy.
+    std::mutex mutex;
+    std::condition_variable idle;
+    unsigned running = 0;
+    bool closed      = false;
   };
 
   void readSourcesOf(SourceWork& work)
@@ -485,11 +496,22 @@ namespace
 
   void CALLBACK readSourcesCallback(PTP_CALLBACK_INSTANCE, PVOID context)
   {
-    SourceWork& work = *static_cast<SourceWork*>(context);
-    readSourcesOf(work);
-    if (--work.helpersLeft == 0) {
-      SetEvent(work.helpersDone);
+    const std::unique_ptr<std::shared_ptr<SourceWork>> held(
+        static_cast<std::shared_ptr<SourceWork>*>(context));
+    SourceWork& work = **held;
+    {
+      std::lock_guard lock(work.mutex);
+      if (work.closed) {
+        return;
+      }
+      ++work.running;
     }
+    readSourcesOf(work);
+    {
+      std::lock_guard lock(work.mutex);
+      --work.running;
+    }
+    work.idle.notify_all();
   }
 
   // reads the source directories, on threads of the process pool too when there are
@@ -504,39 +526,28 @@ namespace
       return std::clamp<unsigned>(info.dwNumberOfProcessors, 1, 8);
     }();
 
-    SourceWork work;
-    work.sources              = &sources;
-    work.entries              = &entries;
-    work.fileInformationClass = fileInformationClass;
-    work.layout               = &layout;
+    const auto work            = std::make_shared<SourceWork>();
+    work->sources              = &sources;
+    work->entries              = &entries;
+    work->fileInformationClass = fileInformationClass;
+    work->layout               = &layout;
 
-    unsigned helpers = 0;
     if (sources.size() >= 32 && threadCount > 1) {
-      work.helpersDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-      if (work.helpersDone != nullptr) {
-        work.helpersLeft = threadCount - 1;
-        for (unsigned i = 0; i + 1 < threadCount; ++i) {
-          if (TrySubmitThreadpoolCallback(readSourcesCallback, &work, nullptr)) {
-            ++helpers;
-          }
-        }
-        // the helpers that could not be started will never count down
-        for (unsigned i = helpers; i + 1 < threadCount; ++i) {
-          if (--work.helpersLeft == 0) {
-            SetEvent(work.helpersDone);
-          }
+      for (unsigned i = 0; i + 1 < threadCount; ++i) {
+        auto held = std::make_unique<std::shared_ptr<SourceWork>>(work);
+        if (TrySubmitThreadpoolCallback(readSourcesCallback, held.get(), nullptr)) {
+          held.release();
         }
       }
     }
 
-    readSourcesOf(work);
+    readSourcesOf(*work);
 
-    if (work.helpersDone != nullptr) {
-      if (helpers > 0) {
-        WaitForSingleObject(work.helpersDone, INFINITE);
-      }
-      CloseHandle(work.helpersDone);
-    }
+    std::unique_lock lock(work->mutex);
+    work->closed = true;
+    work->idle.wait(lock, [&] {
+      return work->running == 0;
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -881,14 +892,22 @@ bool searchPath(HANDLE handle, std::wstring& path)
   return false;
 }
 
-void noteWritableHandle(HANDLE handle)
+void noteWritableHandle(HANDLE handle, bool created, bool mayMove)
 {
-  g_Writable.put(handle, true);
+  g_Writable.put(handle, mayMove);
   USVFS_COUNT("changes.opened");
   usvfs::stats::noteReason("opened-writable");
   ++g_Changes;
-  // it may have created a file or a directory
-  ush::bumpDiskChanges();
+  if (created) {
+    USVFS_COUNT("changes.created");
+    ush::bumpDiskChanges();
+  }
+}
+
+void noteContentChange()
+{
+  USVFS_COUNT("changes.noted");
+  ++g_Changes;
 }
 
 void noteChange()
@@ -898,20 +917,39 @@ void noteChange()
   ush::bumpDiskChanges();
 }
 
-uint64_t changeCount()
-{
-  return g_Changes.load();
-}
-
 void forgetHandle(HANDLE handle)
 {
   g_SearchPaths.erase(handle);
   g_States.erase(handle);
-  if (g_Writable.erase(handle)) {
+  if (const auto mayMove = g_Writable.get(handle)) {
+    g_Writable.erase(handle);
     // what was written shows in listings from now on
     USVFS_COUNT("changes.closed");
     ++g_Changes;
+    if (*mayMove) {
+      // it may have been renamed or deleted, for the other processes too
+      ush::bumpDiskChanges();
+    }
   }
+}
+
+bool queryNext(HANDLE fileHandle, PIO_STATUS_BLOCK ioStatusBlock, PVOID fileInformation,
+               ULONG length, FILE_INFORMATION_CLASS fileInformationClass,
+               bool returnSingleEntry, NTSTATUS& result)
+{
+  if (!layoutFor(fileInformationClass)) {
+    return false;
+  }
+  const auto found = g_States.get(fileHandle);
+  if (!found || (*found)->listing == nullptr) {
+    return false;
+  }
+  HandleState& state = **found;
+  std::lock_guard lock(state.mutex);
+  result =
+      fill(state, ioStatusBlock, fileInformation, length, returnSingleEntry, false);
+  ioStatusBlock->Status = result;
+  return true;
 }
 
 bool query(HANDLE fileHandle, const std::wstring& dirPath, bool hasSearchPath,
@@ -961,14 +999,15 @@ bool query(HANDLE fileHandle, const std::wstring& dirPath, bool hasSearchPath,
       USVFS_COUNT("listing.kept");
       state->listing = *kept;
     } else {
-      const uint64_t changes  = g_Changes.load();
-      const LONG64 generation = ush::treeGeneration();
+      const uint64_t changes   = g_Changes.load();
+      const LONG64 diskChanges = ush::diskChanges();
+      const LONG64 generation  = ush::treeGeneration();
       USVFS_PHASE(makePhase, "list.make");
       state->listing =
           makeListing(fileHandle, dirPath, hasSearchPath, fileInformationClass, *layout,
                       fileName, restartScan);
       if (useKept) {
-        keep(key, state->listing, changes, generation);
+        keep(key, state->listing, changes, diskChanges, generation);
       }
       if (state->listing == nullptr) {
         // the native listing of this handle may have been read while looking: start

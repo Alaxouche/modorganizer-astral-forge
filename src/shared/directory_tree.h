@@ -554,8 +554,11 @@ public:
    **/
   file_iterator erase(file_iterator iter)
   {
+    // raised once it is gone, or another process could keep an answer from before
+    // under the new number
+    const auto next = m_Nodes.erase(iter);
     bumpTreeGeneration();
-    return m_Nodes.erase(iter);
+    return next;
   }
 
   /**

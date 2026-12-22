@@ -5,8 +5,8 @@
 #define USVFS_VERSION_BUILD 7
 #define USVFS_VERSION_REVISION 2
 
-#define USVFS_BUILD_STRING "-astral-forge.17"
-#define USVFS_BUILD_WSTRING L"-astral-forge.17"
+#define USVFS_BUILD_STRING "-astral-forge.18"
+#define USVFS_BUILD_WSTRING L"-astral-forge.18"
 
 #ifndef USVFS_STRINGIFY
 #define USVFS_STRINGIFY(x) USVFS_STRINGIFY_HELPER(x)

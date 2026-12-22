@@ -605,8 +605,8 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
 
 DWORD WINAPI usvfs::hook_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 {
-  // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  // listings kept in memory show the attributes
+  usvfs::listing::noteContentChange();
 
   DWORD res = 0UL;
 
@@ -630,7 +630,7 @@ DWORD WINAPI usvfs::hook_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttr
 BOOL WINAPI usvfs::hook_DeleteFileW(LPCWSTR lpFileName)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = FALSE;
 
@@ -678,7 +678,7 @@ BOOL rewriteChangedDrives(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,
 BOOL WINAPI usvfs::hook_MoveFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = FALSE;
 
@@ -708,7 +708,7 @@ BOOL WINAPI usvfs::hook_MoveFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileNam
 BOOL WINAPI usvfs::hook_MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = FALSE;
 
@@ -808,7 +808,7 @@ BOOL WINAPI usvfs::hook_MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileN
                                     DWORD dwFlags)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = FALSE;
 
@@ -850,7 +850,7 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
                                     DWORD dwFlags)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = FALSE;
 
@@ -950,7 +950,7 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressA(LPCSTR lpExistingFileName,
                                               LPVOID lpData, DWORD dwFlags)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = FALSE;
 
@@ -995,7 +995,7 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressW(LPCWSTR lpExistingFileName,
                                               LPVOID lpData, DWORD dwFlags)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   // TODO: Remove all redundant hooks to moveFile alternatives.
   // it would appear that all other moveFile functions end up calling this one with no
@@ -1106,7 +1106,7 @@ BOOL WINAPI usvfs::hook_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
                                     LPBOOL pbCancel, DWORD dwCopyFlags)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = FALSE;
 
@@ -1885,7 +1885,7 @@ BOOL WINAPI usvfs::hook_WritePrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKe
                                                    LPCSTR lpString, LPCSTR lpFileName)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = false;
 
@@ -1933,7 +1933,7 @@ BOOL WINAPI usvfs::hook_WritePrivateProfileStringW(LPCWSTR lpAppName, LPCWSTR lp
                                                    LPCWSTR lpString, LPCWSTR lpFileName)
 {
   // listings kept in memory may show what this changes
-  usvfs::listing::noteChange();
+  const usvfs::listing::ChangeScope change;
 
   BOOL res = false;
 
