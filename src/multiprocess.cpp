@@ -5,9 +5,16 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLocalSocket>
+#include <QMap>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QSettings>
 #include <QUrl>
+#include <algorithm>
 #include <iterator>
+#include <mutex>
+#include <optional>
+#include <vector>
 
 #include <log.h>
 #include <report.h>
@@ -92,14 +99,13 @@ static QStringList runningInstallations()
   return dirs;
 }
 
-bool MOMultiProcess::forwardToOtherInstallation(const QString& nxmLink)
+// an entry of the lists of nxmhandler, with every value it has
+using Handler = QMap<QString, QVariant>;
+
+// the names a game has in these lists, from its Nexus domain or its short name; the
+// lists have the short names, as in nxmhandler
+static QStringList handlerNames(const QString& game)
 {
-  // nxm://<game>/mods/...: the Nexus domain, or the short name for most games
-  const QString game = QUrl(nxmLink).host().toLower();
-  if (game.isEmpty()) {
-    return false;
-  }
-  // the handlers list the short names of the games, as nxmhandler does
   static const std::pair<const char*, const char*> nexusToShort[] = {
       {"skyrimspecialedition", "skyrimse"},
       {"enderalspecialedition", "enderalse"},
@@ -110,6 +116,107 @@ bool MOMultiProcess::forwardToOtherInstallation(const QString& nxmLink)
       names.append(QString::fromLatin1(shortName));
     }
   }
+  return names;
+}
+
+// the lists that exist: downloadhandler.ini of 2.5.3, nxmhandler.ini of 2.5.2
+static QStringList handlerLists()
+{
+  const QString appData = qEnvironmentVariable("LOCALAPPDATA");
+  QStringList files;
+  if (!appData.isEmpty()) {
+    for (const char* name : {"downloadhandler.ini", "nxmhandler.ini"}) {
+      const QString file =
+          QDir(appData).filePath("ModOrganizer/" + QString::fromLatin1(name));
+      if (QFileInfo::exists(file)) {
+        files.append(file);
+      }
+    }
+  }
+  return files;
+}
+
+static std::vector<Handler> readHandlers(const QSettings& list)
+{
+  std::vector<Handler> handlers;
+  const int count = list.value("handlers/size", 0).toInt();
+  for (int i = 1; i <= count; ++i) {
+    Handler handler;
+    for (const char* key : {"games", "schema", "executable", "arguments"}) {
+      const QVariant value =
+          list.value(QString("handlers/%1/%2").arg(i).arg(QLatin1String(key)));
+      if (value.isValid()) {
+        handler[QString::fromLatin1(key)] = value;
+      }
+    }
+    handlers.push_back(handler);
+  }
+  return handlers;
+}
+
+static void writeHandlers(QSettings& list, const std::vector<Handler>& handlers)
+{
+  list.remove("handlers");
+  list.beginWriteArray("handlers", static_cast<int>(handlers.size()));
+  for (int i = 0; i < static_cast<int>(handlers.size()); ++i) {
+    list.setArrayIndex(i);
+    for (auto it = handlers[i].begin(); it != handlers[i].end(); ++it) {
+      list.setValue(it.key(), it.value());
+    }
+  }
+  list.endArray();
+  list.sync();
+}
+
+static QString handlerDir(const Handler& handler)
+{
+  return normalisedDir(
+      QFileInfo(handler.value("executable").toString()).absolutePath());
+}
+
+static bool isModOrganizerFor(const Handler& handler, const QStringList& names)
+{
+  const QFileInfo exe(handler.value("executable").toString());
+  if (exe.fileName().compare("ModOrganizer.exe", Qt::CaseInsensitive) != 0) {
+    return false;
+  }
+  const QVariant value    = handler.value("games");
+  const QStringList games = value.typeId() == QMetaType::QStringList
+                                ? value.toStringList()
+                                : value.toString().split(',', Qt::SkipEmptyParts);
+  return std::any_of(games.begin(), games.end(), [&](const QString& g) {
+    return names.contains(g.trimmed().toLower());
+  });
+}
+
+// starts the Mod Organizer of `dir` with the link, without the dlls folder of this
+// one that MOApplication put in PATH
+static bool startWithLink(const QString& dir, const QString& nxmLink)
+{
+  const QString dlls = normalisedDir(QCoreApplication::applicationDirPath() + "/dlls");
+  auto environment   = QProcessEnvironment::systemEnvironment();
+  QStringList path   = environment.value("PATH").split(';');
+  path.removeIf([&](const QString& p) {
+    return !p.isEmpty() && normalisedDir(p) == dlls;
+  });
+  environment.insert("PATH", path.join(';'));
+
+  QProcess process;
+  process.setProgram(QDir(dir).filePath("ModOrganizer.exe"));
+  process.setArguments({nxmLink});
+  process.setWorkingDirectory(dir);
+  process.setProcessEnvironment(environment);
+  return process.startDetached();
+}
+
+bool MOMultiProcess::forwardToOtherInstallation(const QString& nxmLink)
+{
+  // nxm://<game>/mods/...: the Nexus domain, or the short name for most games
+  const QString game = QUrl(nxmLink).host().toLower();
+  if (game.isEmpty()) {
+    return false;
+  }
+  const QStringList names = handlerNames(game);
 
   const QStringList running = runningInstallations();
   if (running.isEmpty()) {
@@ -117,47 +224,103 @@ bool MOMultiProcess::forwardToOtherInstallation(const QString& nxmLink)
   }
 
   // registered Mod Organizers of other folders for that game, in the order of the
-  // handler lists (downloadhandler.ini of 2.5.3, nxmhandler.ini of 2.5.2)
+  // handler lists: the last one used first, see preferThisInstallation()
   const QString self = normalisedDir(QCoreApplication::applicationDirPath());
-  const QString base =
-      QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("ModOrganizer");
   QStringList candidates;
-  for (const char* file : {"downloadhandler.ini", "nxmhandler.ini"}) {
-    QSettings handlers(QDir(base).filePath(QString::fromLatin1(file)),
-                       QSettings::IniFormat);
-    const int count = handlers.beginReadArray("handlers");
-    for (int i = 0; i < count; ++i) {
-      handlers.setArrayIndex(i);
-      const QVariant value = handlers.value("games");
-      QStringList games    = value.typeId() == QMetaType::QStringList
-                                 ? value.toStringList()
-                                 : value.toString().split(',', Qt::SkipEmptyParts);
-      bool forGame         = false;
-      for (const QString& g : games) {
-        forGame = forGame || names.contains(g.trimmed().toLower());
-      }
-      const QFileInfo exe(handlers.value("executable").toString());
-      if (!forGame ||
-          exe.fileName().compare("ModOrganizer.exe", Qt::CaseInsensitive) != 0) {
+  for (const QString& file : handlerLists()) {
+    const QSettings list(file, QSettings::IniFormat);
+    for (const Handler& handler : readHandlers(list)) {
+      if (!isModOrganizerFor(handler, names)) {
         continue;
       }
-      const QString dir = normalisedDir(exe.absolutePath());
+      const QString dir = handlerDir(handler);
       if (dir != self && running.contains(dir) && !candidates.contains(dir)) {
         candidates.append(dir);
       }
     }
-    handlers.endArray();
   }
 
-  // only builds with a primary key per folder can be told apart: an official one
-  // listens on the old key shared by every folder, which may be another game's
   for (const QString& dir : candidates) {
     if (sendTo(QString::fromLatin1(s_Key) + "-" + installationIdOf(dir), nxmLink)) {
       MOBase::log::info("nxm link sent to the Mod Organizer open in {}", dir);
       return true;
     }
   }
+
+  // an official build listens on the old key, shared by every folder: its own exe
+  // knows how to reach it, and closes once the link is sent
+  for (const QString& dir : candidates) {
+    if (startWithLink(dir, nxmLink)) {
+      MOBase::log::info("nxm link given to the exe of the Mod Organizer open in {}",
+                        dir);
+      return true;
+    }
+  }
   return false;
+}
+
+void MOMultiProcess::preferThisInstallation(const QString& gameShortName)
+{
+  // one at a time: this runs on pool threads
+  static std::mutex mutex;
+  const std::scoped_lock lock(mutex);
+
+  const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+  const QString self      = normalisedDir(QCoreApplication::applicationDirPath());
+  const QStringList names = handlerNames(gameShortName.toLower());
+
+  for (const QString& file : handlerLists()) {
+    QSettings list(file, QSettings::IniFormat);
+    if (list.status() != QSettings::NoError ||
+        list.value("noregister", false).toBool()) {
+      continue;
+    }
+    std::vector<Handler> handlers = readHandlers(list);
+    bool changed                  = false;
+
+    // the links of each protocol are looked up on their own ("modl" since 2.5.3)
+    for (const QString& schema : {QStringLiteral("nxm"), QStringLiteral("modl")}) {
+      // the places of the Mod Organizers of this game: only these are exchanged, so
+      // another program (Vortex) or another game keeps its place
+      std::vector<std::size_t> places;
+      std::optional<std::size_t> mine;
+      for (std::size_t i = 0; i < handlers.size(); ++i) {
+        if (handlers[i].value("schema", "nxm").toString() == schema &&
+            isModOrganizerFor(handlers[i], names)) {
+          if (!mine && handlerDir(handlers[i]) == self) {
+            mine = places.size();
+          }
+          places.push_back(i);
+        }
+      }
+      if (places.empty()) {
+        continue;
+      }
+      if (!mine) {
+        // the list of the other version of nxmhandler, which only the Mod Organizers
+        // of that version register in; "modl" links need arguments only they know
+        if (schema == "nxm") {
+          Handler added       = handlers[places.front()];
+          added["games"]      = gameShortName.toLower();
+          added["executable"] = exe;
+          added["arguments"]  = QString();
+          handlers.insert(handlers.begin() + places.front(), added);
+          changed = true;
+        }
+        continue;
+      }
+      for (std::size_t i = *mine; i > 0; --i) {
+        std::swap(handlers[places[i]], handlers[places[i - 1]]);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      writeHandlers(list, handlers);
+      MOBase::log::debug("nxm links for {} go to this Mod Organizer first in {}",
+                         gameShortName, file);
+    }
+  }
 }
 
 MOMultiProcess::MOMultiProcess(bool allowMultiple, QObject* parent)

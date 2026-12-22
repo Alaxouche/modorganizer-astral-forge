@@ -86,6 +86,14 @@ public:
    **/
   static bool forwardToOtherInstallation(const QString& nxmLink);
 
+  /**
+   * puts this installation before the other Mod Organizers registered for the
+   * game in the lists of nxmhandler, which gives a link to the first one: called
+   * when the window is used, so that links go to the last Mod Organizer used even
+   * when the first one registered is an official build, which does not pass them on
+   **/
+  static void preferThisInstallation(const QString& gameShortName);
+
 signals:
 
   /**

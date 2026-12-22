@@ -63,6 +63,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "modlistcontextmenu.h"
 #include "modlistviewactions.h"
 #include "motddialog.h"
+#include "multiprocess.h"
 #include "nexusbugs.h"
 #include "nexusinterface.h"
 #include "nxmaccessmanager.h"
@@ -158,6 +159,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSize>
 #include <QSizePolicy>
 #include <QThread>
+#include <QThreadPool>
 #include <QTime>
 #include <QTimer>
 #include <QToolButton>
@@ -1527,6 +1529,23 @@ void MainWindow::showEvent(QShowEvent* event)
     m_OrganizerCore.settings().widgets().restoreIndex(ui->groupCombo);
 
     m_OrganizerCore.settings().nexus().registerAsNXMHandler(false);
+
+    // nxm links go to the last Mod Organizer used for the game
+    const auto preferForLinks = [this] {
+      const QString game = m_OrganizerCore.managedGame()->gameShortName();
+      QThreadPool::globalInstance()->start([game] {
+        MOMultiProcess::preferThisInstallation(game);
+      });
+    };
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [preferForLinks](Qt::ApplicationState state) {
+              if (state == Qt::ApplicationActive) {
+                preferForLinks();
+              }
+            });
+    // nxmhandler, started above, rewrites the whole list when it ends
+    QTimer::singleShot(10000, this, preferForLinks);
+
     m_WasVisible = true;
     updateProblemsButton();
 
