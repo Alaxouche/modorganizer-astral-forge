@@ -73,13 +73,8 @@ public:
     QStyleOptionViewItem opt(option);
 
     // remove items indentaiton when using collapsible separators
-    if (index.column() == 0 && m_view->hasCollapsibleSeparators()) {
-      if (!index.model()->hasChildren(index) && index.parent().isValid()) {
-        auto parentIndex = index.parent().data(ModList::IndexRole).toInt();
-        if (ModInfo::getByIndex(parentIndex)->isSeparator()) {
-          opt.rect.adjust(-m_view->indentation(), 0, 0, 0);
-        }
-      }
+    if (index.column() == 0 && m_view->isUnindented(index)) {
+      opt.rect.adjust(-m_view->indentation(), 0, 0, 0);
     }
 
     // compute required color from children, otherwise fallback to the
@@ -365,19 +360,15 @@ QModelIndex ModListView::nextIndex(const QModelIndex& index) const
     return model->index(0, index.column(), index);
   }
 
-  if (index.parent().isValid()) {
-    if (index.row() + 1 < model->rowCount(index.parent())) {
-      return index.model()->index(index.row() + 1, index.column(), index.parent());
-    } else {
-      return index.model()->index((index.parent().row() + 1) %
-                                      model->rowCount(index.parent().parent()),
-                                  index.column(), index.parent().parent());
-      ;
+  // the one after it, or after the closest separator around it that is not the last
+  for (auto current = index; current.isValid(); current = current.parent()) {
+    const auto parent = current.parent();
+    if (current.row() + 1 < model->rowCount(parent)) {
+      return model->index(current.row() + 1, index.column(), parent);
     }
-  } else {
-    return index.model()->index((index.row() + 1) % model->rowCount(index.parent()),
-                                index.column(), index.parent());
   }
+
+  return model->index(0, index.column());
 }
 
 QModelIndex ModListView::prevIndex(const QModelIndex& index) const
@@ -391,14 +382,30 @@ QModelIndex ModListView::prevIndex(const QModelIndex& index) const
     return {};
   }
 
-  auto prev = model->index((index.row() - 1) % model->rowCount(index.parent()),
-                           index.column(), index.parent());
+  const int count = model->rowCount(index.parent());
+  auto prev =
+      model->index((index.row() + count - 1) % count, index.column(), index.parent());
 
-  if (model->rowCount(prev) > 0) {
-    return model->index(model->rowCount(prev) - 1, index.column(), prev);
+  while (model->rowCount(prev) > 0) {
+    prev = model->index(model->rowCount(prev) - 1, index.column(), prev);
   }
 
   return prev;
+}
+
+QModelIndexList ModListView::indexesInside(const QModelIndex& index) const
+{
+  // the children are those of the first column
+  return flatIndex(model(), index.column(), index.sibling(index.row(), 0));
+}
+
+bool ModListView::isUnindented(const QModelIndex& index) const
+{
+  if (!hasCollapsibleSeparators() || !index.isValid() || !index.parent().isValid()) {
+    return false;
+  }
+  const auto modIndex = index.data(ModList::IndexRole);
+  return !modIndex.isValid() || !ModInfo::getByIndex(modIndex.toInt())->isSeparator();
 }
 
 std::pair<QModelIndex, QModelIndexList> ModListView::selected() const
@@ -444,13 +451,23 @@ void ModListView::scrollToAndSelect(const QModelIndexList& indexes,
 
 void ModListView::refreshExpandedItems()
 {
-  auto* model = m_sortProxy->sourceModel();
-  for (auto i = 0; i < model->rowCount(); ++i) {
-    auto idx = model->index(i, 0);
-    if (!m_collapsed[model].contains(idx.data(Qt::DisplayRole).toString())) {
-      setExpanded(m_sortProxy->mapFromSource(idx), true);
+  auto* model           = m_sortProxy->sourceModel();
+  const auto& collapsed = m_collapsed[model];
+  const auto expand     = [&](const QModelIndex& parent, const auto& self) -> void {
+    const int rows = model->rowCount(parent);
+    for (int i = 0; i < rows; ++i) {
+      const auto idx = model->index(i, 0, parent);
+      if (parent.isValid() && model->rowCount(idx) == 0) {
+        // the mods, most of the rows
+        continue;
+      }
+      if (!collapsed.contains(idx.data(Qt::DisplayRole).toString())) {
+        setExpanded(m_sortProxy->mapFromSource(idx), true);
+      }
+      self(idx, self);
     }
-  }
+  };
+  expand(QModelIndex(), expand);
 }
 
 void ModListView::onModPrioritiesChanged(const QModelIndexList& indices)
@@ -461,8 +478,8 @@ void ModListView::onModPrioritiesChanged(const QModelIndexList& indices)
     if (hasCollapsibleSeparators() && model()->hasChildren(idx)) {
       setExpanded(idx, true);
     }
-    if (idx.parent().isValid()) {
-      setExpanded(idx.parent(), true);
+    for (auto parent = idx.parent(); parent.isValid(); parent = parent.parent()) {
+      setExpanded(parent, true);
     }
   }
 
@@ -479,8 +496,10 @@ void ModListView::onModInstalled(const QString& modName)
 
   QModelIndex qIndex = indexModelToView(m_core->modList()->index(index, 0));
 
-  if (hasCollapsibleSeparators() && qIndex.parent().isValid()) {
-    setExpanded(qIndex.parent(), true);
+  if (hasCollapsibleSeparators()) {
+    for (auto parent = qIndex.parent(); parent.isValid(); parent = parent.parent()) {
+      setExpanded(parent, true);
+    }
   }
 
   scrollToAndSelect(qIndex);
@@ -880,6 +899,11 @@ void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindo
   // proxy for various group by
   m_byPriorityProxy =
       new ModListByPriorityProxy(core.currentProfile().get(), core, this);
+  m_byPriorityProxy->setCollapsedCheck([this](unsigned int modIndex) {
+    const auto idx =
+        indexModelToView(m_core->modList()->index(static_cast<int>(modIndex), 0));
+    return idx.isValid() && model()->hasChildren(idx) && !isExpanded(idx);
+  });
   m_byCategoryProxy = new QtGroupingProxy(QModelIndex(), ModList::COL_CATEGORY,
                                           ModList::GroupingRole, 0, ModList::AggrRole);
   m_byNexusIdProxy  = new QtGroupingProxy(
@@ -1102,8 +1126,7 @@ QRect ModListView::visualRect(const QModelIndex& index) const
   // this shift the visualRect() from QTreeView to match the new actual
   // zone after removing indentation (see the ModListStyledItemDelegate)
   QRect rect = QTreeView::visualRect(index);
-  if (hasCollapsibleSeparators() && index.column() == 0 && index.isValid() &&
-      index.parent().isValid()) {
+  if (index.column() == 0 && isUnindented(index)) {
     rect.adjust(-indentation(), 0, 0, 0);
   }
   return rect;
@@ -1120,7 +1143,7 @@ void ModListView::drawBranches(QPainter* painter, const QRect& rect,
   // shift it here.
   //
   QRect r(rect);
-  if (hasCollapsibleSeparators() && index.parent().isValid()) {
+  if (isUnindented(index)) {
     r.adjust(-indentation(), 0, 0 - indentation(), 0);
   }
   QTreeView::drawBranches(painter, r, index);
@@ -1284,9 +1307,7 @@ void ModListView::refreshMarkersAndPlugins()
   if (m_core->settings().interface().collapsibleSeparatorsHighlightFrom()) {
     for (auto& idx : selectionModel()->selectedRows()) {
       if (hasCollapsibleSeparators() && model()->hasChildren(idx) && !isExpanded(idx)) {
-        for (int i = 0; i < model()->rowCount(idx); ++i) {
-          indexes.append(model()->index(i, idx.column(), idx));
-        }
+        indexes.append(indexesInside(idx));
       }
     }
   }
@@ -1352,8 +1373,12 @@ QColor ModListView::markerColor(const QModelIndex& index) const
       model()->hasChildren(rowIndex) && !isExpanded(rowIndex)) {
 
     std::vector<QColor> colors;
-    for (int i = 0; i < model()->rowCount(rowIndex); ++i) {
-      auto childColor = markerColor(model()->index(i, index.column(), rowIndex));
+    for (const auto& inside : indexesInside(rowIndex)) {
+      if (model()->hasChildren(inside)) {
+        // what it holds is in the list as well
+        continue;
+      }
+      auto childColor = markerColor(inside);
       if (childColor.isValid()) {
         colors.push_back(childColor);
       }
@@ -1391,9 +1416,8 @@ std::vector<ModInfo::EFlag> ModListView::modFlags(const QModelIndex& index,
 
     // combine the child conflicts
     std::set eFlags(flags.begin(), flags.end());
-    for (int i = 0; i < model()->rowCount(index); ++i) {
-      auto cIndex =
-          model()->index(i, index.column(), index).data(ModList::IndexRole).toInt();
+    for (const auto& inside : indexesInside(index)) {
+      auto cIndex = inside.data(ModList::IndexRole).toInt();
       auto cFlags = ModInfo::getByIndex(cIndex)->getFlags();
       eFlags.insert(cFlags.begin(), cFlags.end());
     }
@@ -1424,9 +1448,8 @@ std::vector<ModInfo::EConflictFlag> ModListView::conflictFlags(const QModelIndex
 
     // combine the child conflicts
     std::set<ModInfo::EConflictFlag> eFlags(flags.begin(), flags.end());
-    for (int i = 0; i < model()->rowCount(index); ++i) {
-      auto cIndex =
-          model()->index(i, index.column(), index).data(ModList::IndexRole).toInt();
+    for (const auto& inside : indexesInside(index)) {
+      auto cIndex = inside.data(ModList::IndexRole).toInt();
       auto cFlags = ModInfo::getByIndex(cIndex)->getConflictFlags();
       eFlags.insert(cFlags.begin(), cFlags.end());
     }
@@ -1460,9 +1483,8 @@ std::set<int> ModListView::contents(const QModelIndex& index,
 
     // combine the child contents
     std::set eContents(contents.begin(), contents.end());
-    for (int i = 0; i < model()->rowCount(index); ++i) {
-      auto cIndex =
-          model()->index(i, index.column(), index).data(ModList::IndexRole).toInt();
+    for (const auto& inside : indexesInside(index)) {
+      auto cIndex    = inside.data(ModList::IndexRole).toInt();
       auto cContents = ModInfo::getByIndex(cIndex)->getContents();
       eContents.insert(cContents.begin(), cContents.end());
     }
@@ -1631,6 +1653,25 @@ void ModListView::timerEvent(QTimerEvent* event)
   }
 }
 
+void ModListView::selectInside(const QModelIndex& index)
+{
+  const auto flag = selectionModel()->isSelected(index) ? QItemSelectionModel::Select
+                                                        : QItemSelectionModel::Deselect;
+  QItemSelection selection;
+  const auto add = [&](const QModelIndex& parent, const auto& self) -> void {
+    const int rows = model()->rowCount(parent);
+    if (rows == 0) {
+      return;
+    }
+    selection.select(model()->index(0, 0, parent), model()->index(rows - 1, 0, parent));
+    for (int i = 0; i < rows; ++i) {
+      self(model()->index(i, 0, parent), self);
+    }
+  };
+  add(index.sibling(index.row(), 0), add);
+  selectionModel()->select(selection, flag | QItemSelectionModel::Rows);
+}
+
 void ModListView::mousePressEvent(QMouseEvent* event)
 {
   // allow alt+click to select all mods inside a separator
@@ -1658,13 +1699,7 @@ void ModListView::mousePressEvent(QMouseEvent* event)
       model()->hasChildren(indexAt(event->pos())) &&
       (event->modifiers() & Qt::AltModifier)) {
 
-    const auto flag = selectionModel()->isSelected(index)
-                          ? QItemSelectionModel::Select
-                          : QItemSelectionModel::Deselect;
-    const QItemSelection selection(
-        model()->index(0, index.column(), index),
-        model()->index(model()->rowCount(index) - 1, index.column(), index));
-    selectionModel()->select(selection, flag | QItemSelectionModel::Rows);
+    selectInside(index);
   }
 }
 
@@ -1694,13 +1729,7 @@ void ModListView::mouseReleaseEvent(QMouseEvent* event)
       model()->hasChildren(indexAt(event->pos())) &&
       (event->modifiers() & Qt::AltModifier)) {
 
-    const auto flag = selectionModel()->isSelected(index)
-                          ? QItemSelectionModel::Select
-                          : QItemSelectionModel::Deselect;
-    const QItemSelection selection(
-        model()->index(0, index.column(), index),
-        model()->index(model()->rowCount(index) - 1, index.column(), index));
-    selectionModel()->select(selection, flag | QItemSelectionModel::Rows);
+    selectInside(index);
   }
 }
 
@@ -1728,6 +1757,20 @@ bool ModListView::event(QEvent* event)
           m_actions->openExplorer({indexViewToModel(index)});
           return true;
         }
+      }
+      // ctrl+right/left: the separator goes into the one above, or out of the one it is
+      // in
+      else if (hasCollapsibleSeparators() &&
+               (keyEvent->key() == Qt::Key_Right || keyEvent->key() == Qt::Key_Left) &&
+               selectionModel()->selectedRows().count() == 1 &&
+               ModInfo::getByIndex(index.data(ModList::IndexRole).toInt())
+                   ->isSeparator()) {
+        if (keyEvent->key() == Qt::Key_Right) {
+          m_actions->nestSeparator(indexViewToModel(index));
+        } else {
+          m_actions->unnestSeparator(indexViewToModel(index));
+        }
+        return true;
       }
       // ctrl+up/down move selection
       else if (sortColumn() == ModList::COL_PRIORITY &&

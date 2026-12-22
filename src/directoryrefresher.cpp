@@ -438,6 +438,7 @@ void DirectoryRefresher::addMultipleModsFilesToStructure(
         mt.modName      = e.modName.toStdWString();
         mt.path         = QDir::toNativeSeparators(e.absolutePath).toStdWString();
         mt.prio         = prio;
+        mt.walker.setCache(&m_FolderCache);
 
         mt.archives.clear();
         for (auto&& a : e.archives) {
@@ -496,7 +497,12 @@ void DirectoryRefresher::refresh()
       return lhs.priority < rhs.priority;
     });
 
+    m_FolderCache.begin(
+        QDir::toNativeSeparators(Settings::instance().paths().mods()).toStdWString());
     addMultipleModsFilesToStructure(m_Root.get(), m_Mods, p);
+    m_FolderCache.end();
+    log::debug("refresher: {} mods unchanged, {} read", m_FolderCache.replayed(),
+               m_FolderCache.read());
 
     m_Root->getFileRegister()->sortOrigins();
 

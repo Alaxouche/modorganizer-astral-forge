@@ -30,6 +30,7 @@ class QDir;
 class QDateTime;
 
 #include <QColor>
+#include <QFuture>
 #include <QRecursiveMutex>
 #include <QSharedPointer>
 #include <QString>
@@ -122,6 +123,7 @@ public:  // Static functions:
 
   static void clear()
   {
+    finishPrefetch();
     s_Collection.clear();
     s_ModsByName.clear();
     s_ModsByModID.clear();
@@ -413,6 +415,14 @@ public:  // IModInterface implementations / Re-declaration
    * @return true if this object represents a separator.
    */
   virtual bool isSeparator() const { return false; }
+
+  /**
+   * @brief How deep a separator is nested: 0 for one of the top level, n + 1 for one
+   * inside the closest separator before it (in the order of the list) that is of level
+   * n or less. Always 0 for anything else.
+   */
+  virtual int separatorLevel() const { return 0; }
+  virtual void setSeparatorLevel(int) {}
 
   /**
    * @return true if this object represents a foreign mod.
@@ -1009,6 +1019,15 @@ protected:
    * using multiple threads for all the mods.
    */
   virtual void prefetch() = 0;
+
+  // whether the mod still holds what its meta.ini does, so that a full refresh can keep
+  // it; may be called from any thread
+  virtual bool isMetaCurrent() const { return false; }
+
+  // waits for the prefetch of the last full refresh, which goes on after it; to call on
+  // the UI thread before the content of a mod is invalidated
+  static void finishPrefetch();
+
   static bool ByName(const ModInfo::Ptr& LHS, const ModInfo::Ptr& RHS);
 
 protected:
@@ -1064,6 +1083,11 @@ protected:
   static std::map<QString, unsigned int, MOBase::FileNameComparator> s_ModsByName;
   static std::map<std::pair<QString, int>, std::vector<unsigned int>> s_ModsByModID;
   static int s_NextID;
+
+private:
+  // the mods being prefetched, held so that none is deleted on another thread
+  static std::vector<ModInfo::Ptr> s_Prefetched;
+  static QFuture<void> s_Prefetch;
 };
 
 #endif  // MODINFO_H

@@ -708,7 +708,8 @@ QMimeData* ModList::mimeData(const QModelIndexList& indexes) const
   return result;
 }
 
-void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
+void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority,
+                                const SeparatorLevels& levels)
 {
   if (m_Profile == nullptr)
     return;
@@ -716,6 +717,11 @@ void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
   rememberPriorities(sourceIndices);
 
   emit layoutAboutToBeChanged();
+
+  // the views build their tree from the levels when the layout has changed
+  for (const auto& [index, level] : levels) {
+    ModInfo::getByIndex(index)->setSeparatorLevel(level);
+  }
 
   // sort the moving mods by ascending priorities
   std::sort(sourceIndices.begin(), sourceIndices.end(),
@@ -769,6 +775,27 @@ void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
   emit modPrioritiesChanged(indices);
 }
 
+void ModList::setSeparatorLevels(const SeparatorLevels& levels, bool remember)
+{
+  if (m_Profile == nullptr || levels.empty()) {
+    return;
+  }
+
+  if (remember) {
+    std::vector<int> indices;
+    for (const auto& [index, level] : levels) {
+      indices.push_back(index);
+    }
+    rememberPriorities(indices);
+  }
+
+  emit layoutAboutToBeChanged();
+  for (const auto& [index, level] : levels) {
+    ModInfo::getByIndex(index)->setSeparatorLevel(level);
+  }
+  emit layoutChanged();
+}
+
 void ModList::changeModPriority(int sourceIndex, int newPriority)
 {
   if (m_Profile == nullptr)
@@ -788,10 +815,11 @@ void ModList::rememberPriorities(const std::vector<int>& indices)
     return;
   }
 
-  std::vector<std::pair<QString, int>> before;
+  std::vector<UndoMove> before;
   for (const int index : indices) {
-    before.emplace_back(ModInfo::getByIndex(index)->name(),
-                        m_Profile->getModPriority(index));
+    const ModInfo::Ptr info = ModInfo::getByIndex(index);
+    before.push_back(
+        {info->name(), m_Profile->getModPriority(index), info->separatorLevel()});
   }
   m_UndoMoves.push_back(std::move(before));
 
@@ -807,14 +835,16 @@ bool ModList::undoMove()
     return false;
   }
 
-  std::vector<std::pair<QString, int>> before = std::move(m_UndoMoves.back());
+  const std::vector<UndoMove> before = std::move(m_UndoMoves.back());
   m_UndoMoves.pop_back();
 
   std::vector<std::pair<unsigned int, int>> mods;
-  for (const auto& [name, priority] : before) {
+  SeparatorLevels levels;
+  for (const auto& [name, priority, level] : before) {
     const unsigned int index = ModInfo::getIndex(name);
     if (index != UINT_MAX) {
       mods.emplace_back(index, priority);
+      levels.emplace_back(static_cast<int>(index), level);
     }
   }
 
@@ -826,6 +856,10 @@ bool ModList::undoMove()
   });
 
   emit layoutAboutToBeChanged();
+
+  for (const auto& [index, level] : levels) {
+    ModInfo::getByIndex(index)->setSeparatorLevel(level);
+  }
 
   std::vector<int> oldPriorities;
   for (const auto& [index, priority] : mods) {
@@ -975,9 +1009,30 @@ MOBase::IModInterface* ModList::getMod(const QString& name) const
 
 bool ModList::removeMod(MOBase::IModInterface* mod)
 {
-  bool result = ModInfo::removeMod(ModInfo::getIndex(mod->name()));
+  const unsigned int index = ModInfo::getIndex(mod->name());
+  if (index == UINT_MAX) {
+    return false;
+  }
+
+  // mod may not outlive its removal
+  const ModInfo::Ptr info = ModInfo::getByIndex(index);
+  const QString name      = info->name();
+
+  // the view and the profile number the mods as ModInfo does: left as they were, they
+  // showed one mod for another until the next refresh, and the list was not saved
+  if (m_Profile != nullptr) {
+    // the status is read again from the file
+    m_Profile->writeModlistNow(true);
+  }
+  beginResetModel();
+  const bool result = ModInfo::removeMod(index);
+  if (m_Profile != nullptr) {
+    m_Profile->refreshModStatus();
+  }
+  endResetModel();
+
   if (result) {
-    notifyModRemoved(mod->name());
+    notifyModRemoved(name);
   }
   return result;
 }
@@ -1302,6 +1357,9 @@ void ModList::removeRowForce(int row, const QModelIndex& parent, bool recycle)
   ModInfo::Ptr modInfo = ModInfo::getByIndex(row);
 
   bool wasEnabled = m_Profile->modEnabled(row);
+
+  // moves not written yet: the list is read again from the file below
+  m_Profile->writeModlistNow(true);
 
   m_Profile->setModEnabled(row, false);
 

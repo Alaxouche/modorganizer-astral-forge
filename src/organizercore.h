@@ -26,6 +26,7 @@
 #include <uibase/memoizedlock.h>
 #include <uibase/versioning.h>
 
+#include "backgroundmode.h"
 #include "downloadmanager.h"
 #include "envdump.h"
 #include "executableslist.h"
@@ -330,6 +331,8 @@ public:
 
   // the links of a program run without the VFS
   LinkDeployment& linkDeployment();
+
+  BackgroundMode& backgroundMode() { return m_BackgroundMode; }
   // removes them, the window kept alive meanwhile
   void removeLinks();
 
@@ -644,6 +647,10 @@ private:
   // while it waits, the status bar showing the build.
   QTimer m_VFSPrebuildTimer;
   QFuture<void> m_VFSBuild;
+  // the VFS built is kept on the disk once nothing changed for a while
+  QTimer m_VFSSaveTimer;
+  BackgroundMode m_BackgroundMode;
+  QFuture<void> m_VFSSave;
   int m_LaunchesRunning = 0;
 
   // the files a program read the last time it ran on the VFS, read ahead when it starts
@@ -657,6 +664,7 @@ private:
   QHash<QString, QFuture<OverwriteOrigins::Snapshot>> m_OverwriteSnapshots;
   QFuture<void> m_OverwriteRecord;
   void prebuildVFS();
+  void saveVFS();
   void waitForVFSBuild();
 
 public:

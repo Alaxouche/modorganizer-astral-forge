@@ -343,10 +343,10 @@ private:
   bool extractFiles(QString extractPath, QString title, bool showFilenames,
                     bool silent);
 
-  // extractFiles() with several readers of the archive, for many small files; nothing
-  // when the archive is not such, or cannot be opened again
+  // extractFiles() with several readers of the archive, for many small files or a large
+  // zip; nothing when the archive is not such, or cannot be opened again
   std::optional<bool> extractInParallel(const QString& extractPath,
-                                        const QString& title);
+                                        const QString& title, bool silent);
 
 private:
   // The plugin container, mostly to check if installer are enabled or not.
@@ -363,6 +363,10 @@ private:
   std::unique_ptr<Archive> m_ArchiveHandler;
   QString m_CurrentFile;
   QString m_Password;
+
+  // whether the last extraction was cancelled while several readers did it: their
+  // archives have the error, not m_ArchiveHandler
+  bool m_ParallelCancelled = false;
 
   // the archive opened, for extractInParallel()
   QString m_ArchivePath;

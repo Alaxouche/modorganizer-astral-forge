@@ -146,6 +146,9 @@ ModInfoRegular::MetaData ModInfoRegular::readMetaData(const QString& metaPath)
         metaFile.value("nexusLastModified").toString(), Qt::ISODate);
   }
   meta.color   = metaFile.value("color", QColor()).value<QColor>();
+  if (metaFile.contains("separatorLevel")) {
+    meta.separatorLevel = metaFile.value("separatorLevel").toInt();
+  }
   meta.tracked = metaFile.value("tracked", false).toBool();
   if (metaFile.contains("endorsed")) {
     if (metaFile.value("endorsed").canConvert<int>()) {
@@ -287,7 +290,8 @@ void ModInfoRegular::applyMetaData(const MetaData& meta)
           ? *meta.nexusLastModified
           : QDateTime::fromString(QVariant(QDateTime::currentDateTimeUtc()).toString(),
                                   Qt::ISODate);
-  m_Color = meta.color;
+  m_Color          = meta.color;
+  m_SeparatorLevel = meta.separatorLevel;
   m_TrackedState =
       meta.tracked ? TrackedState::TRACKED_TRUE : TrackedState::TRACKED_FALSE;
   if (meta.endorsed) {
@@ -377,6 +381,21 @@ void ModInfoRegular::prefetchMeta(const QStringList& modPaths, std::size_t threa
         }
       },
       threads);
+}
+
+bool ModInfoRegular::isMetaCurrent() const
+{
+  const QString metaPath = m_Path + "/meta.ini";
+  WIN32_FILE_ATTRIBUTE_DATA attributes;
+  if (m_MetaInfoChanged || !GetFileAttributesExW(metaPath.toStdWString().c_str(),
+                                                 GetFileExInfoStandard, &attributes)) {
+    return false;
+  }
+
+  MetaCache& cache = metaCache();
+  QMutexLocker lock(&cache.mutex);
+  const auto cached = cache.entries.find(metaPath);
+  return cached != cache.entries.end() && cached->second.matches(attributes);
 }
 
 void ModInfoRegular::readMeta()
@@ -521,6 +540,9 @@ void ModInfoRegular::snapshotMeta()
   set("converted", m_Converted);
   set("validated", m_Validated);
   set("color", m_Color);
+  if (m_SeparatorLevel) {
+    set("separatorLevel", *m_SeparatorLevel);
+  }
   if (m_EndorsedState != EndorsedState::ENDORSED_UNKNOWN) {
     set("endorsed",
         static_cast<std::underlying_type_t<EndorsedState>>(m_EndorsedState));

@@ -45,6 +45,7 @@ class DownloadsTab;
 class SavesTab;
 class BrowserDialog;
 class CollectionDownloader;
+class HomeTab;
 
 class PluginListSortProxy;
 namespace BSA
@@ -317,6 +318,10 @@ private:
   // created the first time it is opened, then only hidden so its downloads go on
   CollectionDownloader* m_CollectionDownloader = nullptr;
   CollectionDownloader* collectionDownloader();
+  HomeTab* m_HomeTab = nullptr;
+  void setupHomeTab();
+  void showConflictMap();
+  void exportCollection();
 
   MOBase::DelayedFileWriter m_ArchiveListWriter;
 
@@ -336,6 +341,12 @@ private:
   // the last check started on a pool thread; see waitForProblemsCheck()
   QFuture<void> m_ProblemsCheck;
   void waitForProblemsCheck();
+
+  // the checks started before the last one that have not ended, and whether the window
+  // is being destroyed; see stopProblemsChecks()
+  std::vector<QFuture<void>> m_OlderProblemsChecks;
+  std::atomic<bool> m_StopProblemsChecks{false};
+  void stopProblemsChecks();
 
   QVersionNumber m_LastVersion;
 

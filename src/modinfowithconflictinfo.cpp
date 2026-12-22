@@ -308,6 +308,7 @@ bool ModInfoWithConflictInfo::hasHiddenFiles() const
 
 void ModInfoWithConflictInfo::diskContentModified()
 {
+  finishPrefetch();
   m_FileTree.invalidate();
   m_Valid.invalidate();
   m_Contents.invalidate();

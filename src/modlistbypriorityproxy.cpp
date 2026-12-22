@@ -2,10 +2,14 @@
 
 #include "log.h"
 #include "modinfo.h"
+#include "modinfoseparator.h"
 #include "modlist.h"
 #include "modlistdropinfo.h"
 #include "organizercore.h"
 #include "profile.h"
+
+#include <algorithm>
+#include <set>
 
 ModListByPriorityProxy::ModListByPriorityProxy(Profile* profile, OrganizerCore& core,
                                                QObject* parent)
@@ -52,9 +56,10 @@ void ModListByPriorityProxy::setSortOrder(Qt::SortOrder order)
 void ModListByPriorityProxy::buildMapping()
 {
   m_IndexToItem.clear();
+  m_IndexToItem.reserve(ModInfo::getNumMods());
   for (unsigned int index = 0; index < ModInfo::getNumMods(); ++index) {
-    m_IndexToItem[index] =
-        std::make_unique<TreeItem>(ModInfo::getByIndex(index), index);
+    m_IndexToItem.push_back(
+        std::make_unique<TreeItem>(ModInfo::getByIndex(index), index));
   }
 }
 
@@ -67,23 +72,32 @@ void ModListByPriorityProxy::buildTree()
   m_Root = {};
 
   // clear all children
-  for (auto& [index, item] : m_IndexToItem) {
+  for (auto& item : m_IndexToItem) {
     item->children.clear();
   }
 
-  TreeItem* root = &m_Root;
-  TreeItem* overwrite;
+  TreeItem* overwrite = nullptr;
   std::vector<TreeItem*> backups;
+
+  // the separators the current position is in, the innermost last, with their levels
+  std::vector<std::pair<TreeItem*, int>> open;
 
   auto fn = [&](const auto& p) {
     auto& [priority, index] = p;
     ModInfo::Ptr modInfo    = ModInfo::getByIndex(index);
-    TreeItem* item          = m_IndexToItem[index].get();
+    TreeItem* item          = itemAt(index);
+    if (item == nullptr) {
+      return;
+    }
 
     if (modInfo->isSeparator()) {
-      item->parent = &m_Root;
-      m_Root.children.push_back(item);
-      root = item;
+      const int level = modInfo->separatorLevel();
+      while (!open.empty() && open.back().second >= level) {
+        open.pop_back();
+      }
+      item->parent = open.empty() ? &m_Root : open.back().first;
+      item->parent->children.push_back(item);
+      open.emplace_back(item, level);
     } else if (modInfo->isOverwrite()) {
       // do not push here, because the overwrite is usually not at the right position
       item->parent = &m_Root;
@@ -93,24 +107,289 @@ void ModListByPriorityProxy::buildTree()
       item->parent = &m_Root;
       backups.push_back(item);
     } else {
-      item->parent = root;
-      root->children.push_back(item);
+      item->parent = open.empty() ? &m_Root : open.back().first;
+      item->parent->children.push_back(item);
     }
   };
 
   auto& ibp = m_profile->getAllIndexesByPriority();
   if (m_sortOrder == Qt::AscendingOrder) {
     std::for_each(ibp.begin(), ibp.end(), fn);
-    m_Root.children.insert(m_Root.children.begin(),
-                           std::make_move_iterator(backups.begin()),
-                           std::make_move_iterator(backups.end()));
-    m_Root.children.push_back(std::move(overwrite));
+    m_Root.children.insert(m_Root.children.begin(), backups.begin(), backups.end());
+    if (overwrite != nullptr) {
+      m_Root.children.push_back(overwrite);
+    }
   } else {
     std::for_each(ibp.rbegin(), ibp.rend(), fn);
-    m_Root.children.insert(m_Root.children.begin(), std::move(overwrite));
-    m_Root.children.insert(m_Root.children.end(),
-                           std::make_move_iterator(backups.begin()),
-                           std::make_move_iterator(backups.end()));
+    if (overwrite != nullptr) {
+      m_Root.children.insert(m_Root.children.begin(), overwrite);
+    }
+    m_Root.children.insert(m_Root.children.end(), backups.begin(), backups.end());
+  }
+
+  const auto number = [](TreeItem& parent) {
+    for (std::size_t i = 0; i < parent.children.size(); ++i) {
+      parent.children[i]->row = static_cast<int>(i);
+    }
+  };
+  number(m_Root);
+  for (auto& item : m_IndexToItem) {
+    number(*item);
+  }
+}
+
+int ModListByPriorityProxy::depth(const TreeItem* item)
+{
+  int result = 0;
+  for (const TreeItem* p = item->parent; p != nullptr && p->mod; p = p->parent) {
+    ++result;
+  }
+  return result;
+}
+
+const ModListByPriorityProxy::TreeItem*
+ModListByPriorityProxy::firstSeparator(const TreeItem* item)
+{
+  for (const TreeItem* child : item->children) {
+    if (child->mod->isSeparator()) {
+      return child;
+    }
+  }
+  return nullptr;
+}
+
+const ModListByPriorityProxy::TreeItem*
+ModListByPriorityProxy::lastInside(const TreeItem* item)
+{
+  while (!item->children.empty()) {
+    item = item->children.back();
+  }
+  return item;
+}
+
+const ModListByPriorityProxy::TreeItem*
+ModListByPriorityProxy::nextAfter(const TreeItem* item) const
+{
+  for (; item != nullptr && item->parent != nullptr; item = item->parent) {
+    const auto& siblings = item->parent->children;
+    if (static_cast<std::size_t>(item->row + 1) < siblings.size()) {
+      return siblings[item->row + 1];
+    }
+  }
+  return nullptr;
+}
+
+const ModListByPriorityProxy::TreeItem*
+ModListByPriorityProxy::endOf(const TreeItem* separator, bool separators) const
+{
+  const TreeItem* nested = separators ? nullptr : firstSeparator(separator);
+
+  // a move to an item puts what moves above it in ascending priority, below it in
+  // descending priority
+  if (m_sortOrder == Qt::AscendingOrder) {
+    return nested != nullptr ? nested : nextAfter(separator);
+  }
+  if (nested == nullptr) {
+    return lastInside(separator);
+  }
+  return nested->row > 0 ? separator->children[nested->row - 1] : separator;
+}
+
+void ModListByPriorityProxy::setCollapsedCheck(
+    std::function<bool(unsigned int)> isCollapsed)
+{
+  m_isCollapsed = std::move(isCollapsed);
+}
+
+std::vector<unsigned int>
+ModListByPriorityProxy::descendants(unsigned int separator) const
+{
+  std::vector<unsigned int> result;
+  const auto add = [&result](const TreeItem* item, const auto& self) -> void {
+    for (const TreeItem* child : item->children) {
+      result.push_back(child->index);
+      self(child, self);
+    }
+  };
+  if (const TreeItem* item = itemAt(separator)) {
+    add(item, add);
+  }
+  return result;
+}
+
+QStringList ModListByPriorityProxy::separatorPath(unsigned int separator) const
+{
+  QStringList result;
+  for (const TreeItem* item = itemAt(separator); item != nullptr && item->mod;
+       item                 = item->parent) {
+    // without "_separator"
+    result.prepend(item->mod->name().chopped(10));
+  }
+  return result;
+}
+
+std::vector<int> ModListByPriorityProxy::withContent(const std::vector<int>& mods) const
+{
+  std::vector<int> result;
+  std::set<int> seen;
+  const auto add = [&](int index) {
+    if (seen.insert(index).second) {
+      result.push_back(index);
+    }
+  };
+  for (const int index : mods) {
+    add(index);
+    const TreeItem* item = itemAt(index);
+    if (item != nullptr && item->mod->isSeparator() && !item->children.empty() &&
+        (firstSeparator(item) != nullptr || (m_isCollapsed && m_isCollapsed(index)))) {
+      for (const unsigned int inside : descendants(index)) {
+        add(static_cast<int>(inside));
+      }
+    }
+  }
+  return result;
+}
+
+std::vector<std::pair<int, int>> ModListByPriorityProxy::shownLevels() const
+{
+  std::vector<std::pair<int, int>> levels;
+  for (const auto& item : m_IndexToItem) {
+    if (item->mod->isSeparator() && item->mod->separatorLevel() != depth(item.get())) {
+      levels.emplace_back(item->index, depth(item.get()));
+    }
+  }
+  return levels;
+}
+
+void ModListByPriorityProxy::moveTo(const std::vector<int>& mods, const TreeItem* place,
+                                    int newDepth)
+{
+  if (place == nullptr) {
+    return;
+  }
+
+  const std::set<int> moved(mods.begin(), mods.end());
+  ModList::SeparatorLevels levels = shownLevels();
+  for (const int index : mods) {
+    const TreeItem* item = itemAt(index);
+    if (item == nullptr || !item->mod->isSeparator()) {
+      continue;
+    }
+    // below the outermost separator that moves with this one
+    int below = 0;
+    int up    = 0;
+    for (const TreeItem* p = item->parent; p != nullptr && p->mod; p = p->parent) {
+      ++up;
+      if (moved.contains(static_cast<int>(p->index))) {
+        below = up;
+      }
+    }
+    levels.emplace_back(index, newDepth + below);
+  }
+
+  m_core.modList()->changeModPriority(mods, m_profile->getModPriority(place->index),
+                                      levels);
+}
+
+void ModListByPriorityProxy::moveInto(const std::vector<int>& mods,
+                                      unsigned int separator)
+{
+  const TreeItem* target = itemAt(separator);
+  if (target == nullptr || !target->mod->isSeparator()) {
+    return;
+  }
+
+  const std::vector<int> all = withContent(mods);
+  for (const TreeItem* p = target; p != nullptr && p->mod; p = p->parent) {
+    if (std::find(all.begin(), all.end(), static_cast<int>(p->index)) != all.end()) {
+      // not into itself
+      return;
+    }
+  }
+
+  const bool separators = std::any_of(mods.begin(), mods.end(), [this](int index) {
+    const TreeItem* item = itemAt(index);
+    return item != nullptr && item->mod->isSeparator();
+  });
+  moveTo(all, endOf(target, separators), depth(target) + 1);
+}
+
+bool ModListByPriorityProxy::canNest(unsigned int separator) const
+{
+  const TreeItem* item = itemAt(separator);
+  return item != nullptr && item->parent != nullptr && item->mod->isSeparator() &&
+         item->row > 0 && item->parent->children[item->row - 1]->mod->isSeparator() &&
+         depth(item) < ModInfoSeparator::MaxLevel;
+}
+
+void ModListByPriorityProxy::nest(unsigned int separator)
+{
+  if (!canNest(separator)) {
+    return;
+  }
+  const TreeItem* item = itemAt(separator);
+
+  ModList::SeparatorLevels levels = shownLevels();
+  levels.emplace_back(separator, depth(item) + 1);
+  for (const unsigned int inside : descendants(separator)) {
+    if (itemAt(inside)->mod->isSeparator()) {
+      levels.emplace_back(inside, depth(itemAt(inside)) + 1);
+    }
+  }
+  m_core.modList()->setSeparatorLevels(levels);
+}
+
+bool ModListByPriorityProxy::canUnnest(unsigned int separator) const
+{
+  const TreeItem* item = itemAt(separator);
+  return item != nullptr && item->mod->isSeparator() && depth(item) > 0;
+}
+
+void ModListByPriorityProxy::unnest(unsigned int separator)
+{
+  if (!canUnnest(separator)) {
+    return;
+  }
+  const TreeItem* item = itemAt(separator);
+
+  ModList::SeparatorLevels levels = shownLevels();
+  for (std::size_t i = item->row; i < item->parent->children.size(); ++i) {
+    const TreeItem* sibling = item->parent->children[i];
+    if (!sibling->mod->isSeparator()) {
+      continue;
+    }
+    levels.emplace_back(sibling->index, depth(sibling) - 1);
+    for (const unsigned int inside : descendants(sibling->index)) {
+      if (itemAt(inside)->mod->isSeparator()) {
+        levels.emplace_back(inside, depth(itemAt(inside)) - 1);
+      }
+    }
+  }
+  m_core.modList()->setSeparatorLevels(levels);
+}
+
+void ModListByPriorityProxy::beforeRemoval(const std::vector<int>& mods)
+{
+  const std::set<int> removed(mods.begin(), mods.end());
+  ModList::SeparatorLevels levels;
+  for (const auto& item : m_IndexToItem) {
+    if (!item->mod->isSeparator() || removed.contains(static_cast<int>(item->index))) {
+      continue;
+    }
+    int up = 0;
+    for (const TreeItem* p = item->parent; p != nullptr && p->mod; p = p->parent) {
+      if (removed.contains(static_cast<int>(p->index))) {
+        ++up;
+      }
+    }
+    if (up > 0) {
+      levels.emplace_back(item->index, depth(item.get()) - up);
+    }
+  }
+  if (!levels.empty()) {
+    const ModList::SeparatorLevels shown = shownLevels();
+    levels.insert(levels.begin(), shown.begin(), shown.end());
+    m_core.modList()->setSeparatorLevels(levels, false);
   }
 }
 
@@ -131,8 +410,7 @@ void ModListByPriorityProxy::onModelLayoutChanged(const QList<QPersistentModelIn
   for (auto& idx : persistent) {
     // we can still access the TreeItem* because we did not destroy them
     auto* item = static_cast<TreeItem*>(idx.internalPointer());
-    toPersistent.append(
-        createIndex(item->parent->childIndex(item), idx.column(), item));
+    toPersistent.append(createIndex(item->row, idx.column(), item));
   }
   changePersistentIndexList(persistent, toPersistent);
 
@@ -170,8 +448,11 @@ QModelIndex ModListByPriorityProxy::mapFromSource(const QModelIndex& sourceIndex
     return QModelIndex();
   }
 
-  auto* item = m_IndexToItem.at(sourceIndex.row()).get();
-  return createIndex(item->parent->childIndex(item), sourceIndex.column(), item);
+  auto* item = itemAt(sourceIndex.row());
+  if (item == nullptr) {
+    return QModelIndex();
+  }
+  return createIndex(item->row, sourceIndex.column(), item);
 }
 
 QModelIndex ModListByPriorityProxy::mapToSource(const QModelIndex& proxyIndex) const
@@ -216,7 +497,7 @@ QModelIndex ModListByPriorityProxy::parent(const QModelIndex& child) const
     return QModelIndex();
   }
 
-  return createIndex(item->parent->parent->childIndex(item->parent), 0, item->parent);
+  return createIndex(item->parent->row, 0, item->parent);
 }
 
 bool ModListByPriorityProxy::hasChildren(const QModelIndex& parent) const
@@ -257,17 +538,27 @@ bool ModListByPriorityProxy::canDropMimeData(const QMimeData* data,
     bool firstRowSeparator =
         firstRowIndex != -1 && ModInfo::getByIndex(firstRowIndex)->isSeparator();
 
+    // a separator that moves with its content cannot go into itself
+    if (hasSeparator && parent.isValid()) {
+      const std::vector<int> moved = withContent(dropInfo.rows());
+      for (auto* p                   = static_cast<TreeItem*>(parent.internalPointer());
+           p != nullptr && p->mod; p = p->parent) {
+        const bool moves = std::find(moved.begin(), moved.end(),
+                                     static_cast<int>(p->index)) != moved.end();
+        // one that moves alone can go down among its own mods
+        if (moves && (row == -1 || moved.size() > dropInfo.rows().size())) {
+          return false;
+        }
+      }
+    }
+
     // row = -1 and valid parent means we're dropping onto an item, we don't want to
-    // drop separators onto items or items into their own separator
+    // drop items into their own separator
     if (row == -1 && parent.isValid()) {
       auto* parentItem = static_cast<TreeItem*>(parent.internalPointer());
-      if (hasSeparator) {
-        return !parentItem->mod->isSeparator();
-      }
-
       for (auto row : dropInfo.rows()) {
-        auto it = m_IndexToItem.find(row);
-        if (it != m_IndexToItem.end() && it->second->parent == parentItem) {
+        const auto* item = itemAt(row);
+        if (item != nullptr && item->parent == parentItem) {
           return false;
         }
       }
@@ -294,100 +585,92 @@ bool ModListByPriorityProxy::dropMimeData(const QMimeData* data, Qt::DropAction 
   // we need to fix the source model row if we are dropping at a
   // given priority (not a local file)
   const ModListDropInfo dropInfo(data, m_core);
-  int sourceRow = -1;
+  auto* target =
+      parent.isValid() ? static_cast<TreeItem*>(parent.internalPointer()) : nullptr;
 
   if (dropInfo.isLocalFileDrop()) {
-    if (parent.isValid()) {
-      sourceRow = static_cast<TreeItem*>(parent.internalPointer())->index;
-    }
-  } else {
+    return sourceModel()->dropMimeData(data, action, target ? target->index : -1,
+                                       column, QModelIndex());
+  }
 
-    if (row >= 0) {
-      if (!parent.isValid()) {
-        if (row < m_Root.children.size()) {
+  const bool ascending = m_sortOrder == Qt::AscendingOrder;
+  const bool hasSeparator =
+      dropInfo.isModDrop() &&
+      std::any_of(dropInfo.rows().begin(), dropInfo.rows().end(), [](int row) {
+        return ModInfo::getByIndex(row)->isSeparator();
+      });
 
-          if (m_sortOrder == Qt::AscendingOrder) {
-            sourceRow = m_Root.children[row]->index;
+  // the item whose priority the drop takes, and the separator it goes in (null for
+  // none)
+  const TreeItem* place = nullptr;
+  const TreeItem* into  = target;
 
-            // fix bug when dropping a mod just below an expanded separator
-            //
-            // by default, Qt consider it's a drop at the end of that separator
-            // but we want to make it a drop at the beginning
-            if (row > 0 && m_sortOrder == Qt::AscendingOrder &&
-                m_Root.children[row - 1]->mod->isSeparator() &&
-                !m_Root.children[row - 1]->children.empty() && m_dropExpanded &&
-                m_dropPosition == ModListView::DropPosition::BelowItem) {
-              sourceRow = m_Root.children[row - 1]->children[0]->index;
-            }
-          } else {
-            sourceRow = m_Root.children[row - 1]->index;
+  if (row >= 0) {
+    const auto& siblings  = target ? target->children : m_Root.children;
+    const TreeItem* above = row > 0 && static_cast<std::size_t>(row) <= siblings.size()
+                                ? siblings[row - 1]
+                                : nullptr;
+    const bool aboveIsGroup =
+        above != nullptr && above->mod->isSeparator() && !above->children.empty();
 
-            // fix drop below a collapsed separator or at the end of an expanded
-            // separator, above the next item
-            if (row > 0 && m_sortOrder == Qt::DescendingOrder &&
-                m_Root.children[row - 1]->mod->isSeparator() &&
-                !m_Root.children[row - 1]->children.empty() &&
-                (!m_dropExpanded ||
-                 m_dropPosition == ModListView::DropPosition::AboveItem)) {
-              sourceRow = m_Root.children[row - 1]->children.back()->index;
-            }
-          }
-        } else {
-          sourceRow = ModInfo::getNumMods();
-        }
-      }
-
-      // the parent is valid, we are dropping in a separator
-      else {
-        auto* item = static_cast<TreeItem*>(parent.internalPointer());
-
-        // we usually need to decrement the row in descending priority, but if
-        // it's the first row, we need to go back to the separator itself
-        if (m_sortOrder == Qt::DescendingOrder && row == 0 &&
-            m_dropPosition == ModListView::DropPosition::AboveItem) {
-          sourceRow = item->index;
-        } else {
-
-          // in descending priority, we decrement the row to fix the drop position
-          // because this is not done by the sort proxy for us
-          if (m_sortOrder == Qt::DescendingOrder) {
-            row--;
-          }
-
-          if (row < item->children.size()) {
-            sourceRow = item->children[row]->index;
-          } else if (parent.row() + 1 < m_Root.children.size()) {
-            sourceRow = m_Root.children[parent.row() + 1]->index;
-          }
-        }
-      }
-    }
-
-    // row < 0 and valid parent means we are dropping into an item,
-    // which can only be a separator since dropping into non-separators
-    // is disabled
+    // dropping just below an expanded separator
     //
-    // we want to drop at the end of the separator, so we need to find
-    // the right priority
-    else if (parent.isValid()) {
+    // by default, Qt consider it's a drop at the end of that separator
+    // but we want to make it a drop at the beginning
+    const bool justInside = aboveIsGroup && m_dropExpanded &&
+                            m_dropPosition == ModListView::DropPosition::BelowItem;
+    if (justInside) {
+      into = above;
+    }
 
-      // in ascending priority, we take the priority of the next top-level
-      // item, which can be a separator or the overwrite mod, but is guaranteed
-      // to exist
-      if (m_sortOrder == Qt::AscendingOrder) {
-        sourceRow = m_Root.children[parent.row() + 1]->index;
+    if (ascending) {
+      if (justInside) {
+        place = above->children.front();
+      } else if (static_cast<std::size_t>(row) < siblings.size()) {
+        place = siblings[row];
+      } else if (target != nullptr) {
+        place = nextAfter(target);
       }
-
-      // in descending priority, we take the separator itself if it's empty or
-      // its last children
-      else {
-        auto* item = m_Root.children[parent.row()];
-        sourceRow = item->children.empty() ? item->index : item->children.back()->index;
-      }
+    } else if (row == 0) {
+      // above the first item of a separator: just after the separator itself
+      place = target;
+    } else if (aboveIsGroup && !justInside) {
+      // drop below a collapsed separator or at the end of an expanded separator, above
+      // the next item
+      place = lastInside(above);
+    } else {
+      place = above;
     }
   }
 
-  return sourceModel()->dropMimeData(data, action, sourceRow, column, QModelIndex());
+  // row < 0 and valid parent means we are dropping into an item, which can only be a
+  // separator since dropping into non-separators is disabled
+  //
+  // mods go at the end of the ones directly in it, separators at the end of it
+  else if (target != nullptr) {
+    place = endOf(target, hasSeparator);
+  }
+
+  if (!hasSeparator) {
+    return sourceModel()->dropMimeData(data, action, place ? place->index : -1, column,
+                                       QModelIndex());
+  }
+
+  // a separator dropped onto another goes in it; dropped between the mods of one, it
+  // splits it, unless that one holds separators already
+  const std::vector<int> moved = withContent(dropInfo.rows());
+  while (into != nullptr && std::find(moved.begin(), moved.end(),
+                                      static_cast<int>(into->index)) != moved.end()) {
+    // a separator going down among its own mods stays where it is nested
+    into = into->parent != nullptr && into->parent->mod ? into->parent : nullptr;
+  }
+  int newDepth = 0;
+  if (into != nullptr) {
+    const bool nests = row < 0 || firstSeparator(into) != nullptr;
+    newDepth         = depth(into) + (nests ? 1 : 0);
+  }
+  moveTo(moved, place, newDepth);
+  return false;
 }
 
 QModelIndex ModListByPriorityProxy::index(int row, int column,

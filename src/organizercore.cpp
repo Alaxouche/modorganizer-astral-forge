@@ -143,6 +143,13 @@ OrganizerCore::OrganizerCore(Settings& settings)
   m_VFSPrebuildTimer.setSingleShot(true);
   m_VFSPrebuildTimer.setInterval(2000);
   connect(&m_VFSPrebuildTimer, &QTimer::timeout, this, &OrganizerCore::prebuildVFS);
+  m_VFSSaveTimer.setSingleShot(true);
+  m_VFSSaveTimer.setInterval(
+      std::max(0, qEnvironmentVariableIntValue("MO2_VFS_CACHE_DELAY") * 1000));
+  if (m_VFSSaveTimer.interval() == 0) {
+    m_VFSSaveTimer.setInterval(45 * 1000);
+  }
+  connect(&m_VFSSaveTimer, &QTimer::timeout, this, &OrganizerCore::saveVFS);
 
   connect(&m_ModList, SIGNAL(removeOrigin(QString)), this, SLOT(removeOrigin(QString)));
   connect(&m_ModList, &ModList::modStatesChanged, [=] {
@@ -285,6 +292,9 @@ OrganizerCore::~OrganizerCore()
   }
 
   m_VFSPrebuildTimer.stop();
+  m_VFSSaveTimer.stop();
+  m_USVFS.stopSaving();
+  m_VFSSave.waitForFinished();
   m_VFSBuild.waitForFinished();
   for (auto& snapshot : m_OverwriteSnapshots) {
     snapshot.waitForFinished();
@@ -679,6 +689,20 @@ void OrganizerCore::prebuildVFS()
           log::warn("building the VFS ahead failed: {}", e.what());
         }
       });
+}
+
+void OrganizerCore::saveVFS()
+{
+  if (!m_USVFS.hasTreeToSave() || m_VFSSave.isRunning()) {
+    return;
+  }
+  if (m_VFSBuild.isRunning() || m_LaunchesRunning > 0 || m_DirectoryUpdate) {
+    m_VFSSaveTimer.start();
+    return;
+  }
+  m_VFSSave = QtConcurrent::run([this] {
+    m_USVFS.saveTree();
+  });
 }
 
 void OrganizerCore::waitForVFSBuild()
@@ -1961,6 +1985,7 @@ void OrganizerCore::onDirectoryRefreshed()
 
   // the next launch finds the VFS built
   m_VFSPrebuildTimer.start();
+  m_VFSSaveTimer.start();
 
   log::debug("refresh done");
 }
@@ -2401,6 +2426,7 @@ bool OrganizerCore::beforeRun(
     const QString& profileName, const QString& customOverwrite,
     const QList<MOBase::ExecutableForcedLoadSetting>& forcedLibraries, bool withoutVFS)
 {
+  m_BackgroundMode.leave();
   saveCurrentProfile();
 
   // need to wait until directory structure is ready
@@ -2491,6 +2517,8 @@ bool OrganizerCore::beforeRun(
 
 void OrganizerCore::afterRun(const QFileInfo& binary, DWORD exitCode)
 {
+  m_BackgroundMode.leave();
+
   // the links of a program run without the VFS go first: what it wrote then is in
   // overwrite; when it still runs (the lock was released), they go when it ends
   if (m_LinkDeployment && m_LinkDeployment->active() &&

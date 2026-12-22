@@ -43,7 +43,15 @@ public:
   void installMod(const QString& archivePath = "",
                   const QModelIndex& index   = QModelIndex()) const;
   void createEmptyMod(const QModelIndex& index = QModelIndex()) const;
-  void createSeparator(const QModelIndex& index = QModelIndex()) const;
+  // inside creates the separator in the given one, at its end
+  void createSeparator(const QModelIndex& index = QModelIndex(),
+                       bool inside              = false) const;
+
+  // puts a separator in the one before it, or takes it out of the one it is in; does
+  // nothing when it cannot
+  //
+  void nestSeparator(const QModelIndex& index) const;
+  void unnestSeparator(const QModelIndex& index) const;
 
   // enable/disable all non-filtered mods
   //
@@ -155,6 +163,15 @@ private:
   // given index (e.g. above, below, inside separator or at the end)
   //
   int findInstallPriority(const QModelIndex& current) const;
+
+  // the given mods, separators with the content that moves along with them
+  //
+  std::vector<int> movedWith(const QModelIndexList& indexes) const;
+
+  // moves mods and separators to the top or the bottom of the list, out of any
+  // separator for the latter
+  //
+  void sendToEnd(const QModelIndexList& indexes, int priority) const;
 
   // move the contents of the overwrite to the given path
   //

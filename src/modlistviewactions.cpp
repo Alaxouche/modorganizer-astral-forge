@@ -21,6 +21,7 @@
 #include "modelutils.h"
 #include "modinfodialog.h"
 #include "modlist.h"
+#include "modlistbypriorityproxy.h"
 #include "modlistview.h"
 #include "nexusinterface.h"
 #include "nxmaccessmanager.h"
@@ -150,7 +151,7 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
       m_view->indexModelToView(m_core.modList()->index(mIndex, 0)));
 }
 
-void ModListViewActions::createSeparator(const QModelIndex& index) const
+void ModListViewActions::createSeparator(const QModelIndex& index, bool inside) const
 {
   GuessedValue<QString> name;
   name.setFilter(&fixDirectoryName);
@@ -175,7 +176,16 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
   }
 
   int newPriority = -1;
+  int newLevel    = 0;
+  QString parentName;
   if (index.isValid() && m_view->sortColumn() == ModList::COL_PRIORITY) {
+    const auto info = ModInfo::getByIndex(index.data(ModList::IndexRole).toInt());
+    if (inside) {
+      parentName = info->name();
+    }
+    // above a separator, in the same one
+    newLevel = info->separatorLevel();
+
     newPriority =
         m_core.currentProfile()->getModPriority(index.data(ModList::IndexRole).toInt());
 
@@ -192,7 +202,11 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
   m_core.refresh();
 
   const auto mIndex = ModInfo::getIndex(name);
-  if (newPriority >= 0) {
+  if (inside && !parentName.isEmpty()) {
+    m_view->m_byPriorityProxy->moveInto({static_cast<int>(mIndex)},
+                                        ModInfo::getIndex(parentName));
+  } else if (newPriority >= 0) {
+    ModInfo::getByIndex(mIndex)->setSeparatorLevel(newLevel);
     m_core.modList()->changeModPriority(mIndex, newPriority);
   }
 
@@ -639,12 +653,63 @@ void ModListViewActions::displayModInformation(ModInfo::Ptr modInfo,
 
 void ModListViewActions::sendModsToTop(const QModelIndexList& indexes) const
 {
-  m_core.modList()->changeModsPriority(indexes, Profile::MinimumPriority);
+  sendToEnd(indexes, Profile::MinimumPriority);
 }
 
 void ModListViewActions::sendModsToBottom(const QModelIndexList& indexes) const
 {
-  m_core.modList()->changeModsPriority(indexes, Profile::MaximumPriority);
+  sendToEnd(indexes, Profile::MaximumPriority);
+}
+
+std::vector<int> ModListViewActions::movedWith(const QModelIndexList& indexes) const
+{
+  std::vector<int> mods;
+  for (const auto& idx : indexes) {
+    mods.push_back(idx.data(ModList::IndexRole).toInt());
+  }
+  return m_view->hasCollapsibleSeparators()
+             ? m_view->m_byPriorityProxy->withContent(mods)
+             : mods;
+}
+
+void ModListViewActions::sendToEnd(const QModelIndexList& indexes, int priority) const
+{
+  const std::vector<int> mods = movedWith(indexes);
+  if (mods.empty()) {
+    return;
+  }
+
+  // the separators sent go to the top level, the ones that move in them keep their
+  // place there
+  ModList::SeparatorLevels levels;
+  for (const auto& idx : indexes) {
+    const int index  = idx.data(ModList::IndexRole).toInt();
+    const auto info  = ModInfo::getByIndex(index);
+    const int before = info->separatorLevel();
+    if (before == 0 || !m_view->hasCollapsibleSeparators()) {
+      continue;
+    }
+    for (const unsigned int inside : m_view->m_byPriorityProxy->descendants(index)) {
+      const auto nested = ModInfo::getByIndex(inside);
+      if (nested->isSeparator()) {
+        levels.emplace_back(static_cast<int>(inside),
+                            std::max(nested->separatorLevel() - before, 1));
+      }
+    }
+    levels.emplace_back(index, 0);
+  }
+
+  m_core.modList()->changeModPriority(mods, priority, levels);
+}
+
+void ModListViewActions::nestSeparator(const QModelIndex& index) const
+{
+  m_view->m_byPriorityProxy->nest(index.data(ModList::IndexRole).toInt());
+}
+
+void ModListViewActions::unnestSeparator(const QModelIndex& index) const
+{
+  m_view->m_byPriorityProxy->unnest(index.data(ModList::IndexRole).toInt());
 }
 
 void ModListViewActions::sendModsToPriority(const QModelIndexList& indexes) const
@@ -661,14 +726,22 @@ void ModListViewActions::sendModsToPriority(const QModelIndexList& indexes) cons
 
 void ModListViewActions::sendModsToSeparator(const QModelIndexList& indexes) const
 {
+  // nested separators are shown with the ones they are in
+  const bool nested = m_view->hasCollapsibleSeparators();
+  QHash<QString, QString> names;
+
   QStringList separators;
   const auto& ibp = m_core.currentProfile()->getAllIndexesByPriority();
   for (const auto& [priority, index] : ibp) {
     if (index < ModInfo::getNumMods()) {
       ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
       if (modInfo->isSeparator()) {
-        separators << modInfo->name().chopped(
-            10);  // chops the "_separator" away from the name
+        // without the "_separator"
+        const QString name = modInfo->name().chopped(10);
+        const QString shown =
+            nested ? m_view->m_byPriorityProxy->separatorPath(index).join(" > ") : name;
+        names.insert(shown, name);
+        separators << shown;
       }
     }
   }
@@ -686,8 +759,18 @@ void ModListViewActions::sendModsToSeparator(const QModelIndexList& indexes) con
     return;
   }
 
-  const QString result = dialog.getChoice();
-  if (result.isEmpty()) {
+  const QString choice = dialog.getChoice();
+  if (choice.isEmpty()) {
+    return;
+  }
+  const QString result = names.value(choice, choice);
+
+  if (nested) {
+    std::vector<int> mods;
+    for (const auto& idx : indexes) {
+      mods.push_back(idx.data(ModList::IndexRole).toInt());
+    }
+    m_view->m_byPriorityProxy->moveInto(mods, ModInfo::getIndex(result + "_separator"));
     return;
   }
 
@@ -793,11 +876,17 @@ void ModListViewActions::removeMods(const QModelIndexList& indices) const
     if (indices.size() > 1) {
       QString mods;
       QStringList modNames;
+      std::vector<int> separators;
 
       int i = 0;
       for (auto& idx : indices) {
-        QString name = idx.data().toString();
-        if (!ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt())->isRegular()) {
+        QString name            = idx.data().toString();
+        const int index         = idx.data(ModList::IndexRole).toInt();
+        const ModInfo::Ptr info = ModInfo::getByIndex(index);
+        if (info->isSeparator()) {
+          separators.push_back(index);
+        }
+        if (!info->isRegular()) {
           continue;
         }
 
@@ -821,6 +910,9 @@ void ModListViewActions::removeMods(const QModelIndexList& indices) const
       if (recycle) {
         // use mod names instead of indexes because those become invalid during the
         // removal
+        if (!separators.empty() && m_view->hasCollapsibleSeparators()) {
+          m_view->m_byPriorityProxy->beforeRemoval(separators);
+        }
         {
           DirWatcherManager::Guard dirWatcherGuard =
               m_core.downloadManager()->dirWatcher().scopedGuard();

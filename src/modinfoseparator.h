@@ -56,7 +56,12 @@ public:
   virtual QString uploaderUrl() const override { return QString(); }
   virtual void setUploaderUrl(const QString&) override {}
   virtual void addInstalledFile(int /*modId*/, int /*fileId*/) override {}
+  // more than anyone nests; keeps a broken meta.ini harmless
+  static constexpr int MaxLevel = 16;
+
   virtual bool isSeparator() const override { return true; }
+  virtual int separatorLevel() const override;
+  virtual void setSeparatorLevel(int level) override;
 
 protected:
   virtual bool doIsValid() const override { return true; }

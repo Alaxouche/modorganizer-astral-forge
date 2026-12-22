@@ -3,6 +3,7 @@
 #include <report.h>
 
 #include "modlist.h"
+#include "modlistbypriorityproxy.h"
 #include "modlistview.h"
 #include "modlistviewactions.h"
 #include "organizercore.h"
@@ -56,6 +57,11 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
       addAction(tr("Create separator above"), [=]() {
         view->actions().createSeparator(index);
       });
+      if (info->isSeparator() && view->hasCollapsibleSeparators()) {
+        addAction(tr("Create separator inside"), [=]() {
+          view->actions().createSeparator(index, true);
+        });
+      }
     }
   } else {
     addAction(tr("Install mod..."), [=]() {
@@ -263,6 +269,10 @@ ModListContextMenu::ModListContextMenu(const QModelIndex& index, OrganizerCore& 
     addAction(tr("Collapse others"), [=]() {
       m_view->collapseAll();
       m_view->setExpanded(viewIndex, expanded);
+      for (auto parent = viewIndex.parent(); parent.isValid();
+           parent      = parent.parent()) {
+        m_view->setExpanded(parent, true);
+      }
     });
     addAction(tr("Expand all"), view, &QTreeView::expandAll);
   }
@@ -408,6 +418,25 @@ void ModListContextMenu::addSeparatorActions(ModInfo::Ptr mod)
     m_actions.removeMods(m_selected);
   });
   addSeparator();
+
+  if (m_view->hasCollapsibleSeparators()) {
+    const unsigned int modIndex = m_index.data(ModList::IndexRole).toUInt();
+    const auto& proxy           = *m_view->m_byPriorityProxy;
+    addAction(tr("Create Separator Inside..."), [=]() {
+      m_actions.createSeparator(m_index, true);
+    });
+    if (proxy.canNest(modIndex)) {
+      addAction(tr("Move Into the Separator Above"), [=]() {
+        m_actions.nestSeparator(m_index);
+      });
+    }
+    if (proxy.canUnnest(modIndex)) {
+      addAction(tr("Move Out of Its Separator"), [=]() {
+        m_actions.unnestSeparator(m_index);
+      });
+    }
+    addSeparator();
+  }
 
   if (m_view->sortColumn() == ModList::COL_PRIORITY) {
     addSendToContextMenu();

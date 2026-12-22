@@ -2,7 +2,17 @@
 #define ENV_ENVFS_H
 
 #include "thread_utils.h"
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
+#include <vector>
 
 #include <windows.h>
 #pragma comment(lib, "Synchronization.lib")
@@ -208,14 +218,66 @@ using FileF     = void(void*, std::wstring_view, FILETIME, uint64_t);
 
 void setHandleCloserThreadCount(std::size_t n);
 
+// What the folders walked by the last refresh held, so that the next one only reads the
+// ones that changed: reading 50 000 folders again took 1.1 s and 10 s of processor time
+// at each refresh of a large list, asking for their times takes a tenth of it.
+//
+// Creating, deleting or renaming an entry changes the time of its folder, and the whole
+// folder given to the walker is then read again. Writing into a file does not: the size
+// and time of a plugin are asked for each time, as the plugin list relies on them, and
+// the other files keep the ones they had when the folder was read. A folder that
+// changed less than two seconds before it was read is read again the next time, since a
+// later change could have the same time.
+//
+// Each folder is walked by one thread at a time.
+class FolderCache
+{
+public:
+  // starts a refresh of the folders inside this one; everything is forgotten when its
+  // file system does not keep the times of folders
+  void begin(const std::wstring& root);
+
+  // forgets the folders that were not walked since begin()
+  void end();
+
+  // the folders replayed from the cache, and read, since begin()
+  std::size_t replayed() const { return m_replayed; }
+  std::size_t read() const { return m_read; }
+
+private:
+  friend class DirectoryWalker;
+
+  // The entries in the order they are given to the callbacks, packed: they are kept for
+  // the whole session, for hundreds of thousands of files.
+  struct Folder
+  {
+    std::vector<unsigned char> entries;
+    std::uint64_t generation = 0;
+  };
+
+  std::mutex m_mutex;
+  std::unordered_map<std::wstring, std::shared_ptr<Folder>> m_folders;
+  std::uint64_t m_generation = 0;
+  bool m_usable              = false;
+  std::atomic<std::size_t> m_replayed{0}, m_read{0};
+
+  std::shared_ptr<Folder> find(const std::wstring& path);
+  void store(const std::wstring& path, std::vector<unsigned char> entries);
+};
+
 class DirectoryWalker
 {
 public:
+  // with a cache, a folder that has not changed since it was last walked with the same
+  // cache is given to the callbacks without reading it
+  void setCache(FolderCache* cache) { m_cache = cache; }
+
   void forEachEntry(const std::wstring& path, void* cx, DirStartF* dirStartF,
                     DirEndF* dirEndF, FileF* fileF);
 
 private:
   std::vector<std::unique_ptr<unsigned char[]>> m_buffers;
+  FolderCache* m_cache = nullptr;
 };
 
 void forEachEntry(const std::wstring& path, void* cx, DirStartF* dirStartF,

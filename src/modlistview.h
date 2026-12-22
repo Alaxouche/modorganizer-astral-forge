@@ -106,6 +106,10 @@ public:
   void scrollToAndSelect(const QModelIndexList& indexes,
                          const QModelIndex& current = QModelIndex());
 
+  // selects the mod, its separator expanded, and scrolls to it
+  //
+  void selectMod(const QString& modName) { onModInstalled(modName); }
+
   // refresh the view (to call when settings have been changed)
   //
   void refresh();
@@ -291,6 +295,20 @@ private:  // private functions
   // retrieve the marker color for the given index
   //
   QColor markerColor(const QModelIndex& index) const;
+
+  // everything below an index of the view, nested separators and what they hold
+  // included; the column is the one of the index
+  //
+  QModelIndexList indexesInside(const QModelIndex& index) const;
+
+  // whether the row is drawn at the left edge of its separator rather than indented in
+  // it: the mods are, the separators inside others are not
+  //
+  bool isUnindented(const QModelIndex& index) const;
+
+  // selects or deselects everything in a separator, as the separator is
+  //
+  void selectInside(const QModelIndex& index);
 
   // retrieve the mod flags for the given index
   //

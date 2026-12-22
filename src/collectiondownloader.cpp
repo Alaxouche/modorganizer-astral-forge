@@ -1,4 +1,5 @@
 #include "collectiondownloader.h"
+#include "collectionexport.h"
 
 #include "apiuseraccount.h"
 #include "downloadmanager.h"
@@ -11,12 +12,15 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QProgressBar>
@@ -692,6 +696,17 @@ QWidget* CollectionDownloader::createBrowsePage()
   bar->addWidget(m_Search, 1);
   bar->addWidget(m_Sort);
   bar->addWidget(m_Adult);
+  auto* openButton = new QPushButton(tr("Open a file..."));
+  openButton->setToolTip(tr("Opens a collection file someone gave you"));
+  connect(openButton, &QPushButton::clicked, this, [this] {
+    const QString path = QFileDialog::getOpenFileName(
+        this, tr("Open a collection file"), {},
+        tr("Collections (*.zip *.7z *.json);;All files (*)"));
+    if (!path.isEmpty()) {
+      openFile(path);
+    }
+  });
+  bar->addWidget(openButton);
 
   m_CardModel = new CollectionCardModel(m_Client, this);
   m_Cards     = new CardView(new CardDelegate);
@@ -1007,7 +1022,36 @@ void CollectionDownloader::onSearchDone(int offset, int total,
 // ---------------------------------------------------------------------------------
 // detail
 
+void CollectionDownloader::openFile(const QString& path)
+{
+  QString error;
+  const auto revision = readCollectionFile(path, error);
+  if (!revision) {
+    QMessageBox::warning(this, windowTitle(),
+                         tr("%1 cannot be opened as a collection.\n\n%2")
+                             .arg(QDir::toNativeSeparators(path), error));
+    return;
+  }
+  clearRevision();
+  // the answer of a collection asked for before is not shown over it
+  m_Client.forgetRevision();
+  onRevisionDone(*revision);
+}
+
 void CollectionDownloader::openCollection(const QString& slug, int revision)
+{
+  clearRevision();
+  m_Revision.collection.slug = slug;
+  updateAccount();
+
+  m_Client.fetchRevision(domain(), slug, revision, true);
+
+  show();
+  raise();
+  activateWindow();
+}
+
+void CollectionDownloader::clearRevision()
 {
   if (m_Running) {
     toggleDownload();
@@ -1019,8 +1063,7 @@ void CollectionDownloader::openCollection(const QString& slug, int revision)
   ++m_Generation;
   m_InstallSkipped.clear();
 
-  m_Revision                 = {};
-  m_Revision.collection.slug = slug;
+  m_Revision = {};
   m_FileModel->reset({});
   m_Externals->clear();
   m_AskedAt.clear();
@@ -1038,13 +1081,6 @@ void CollectionDownloader::openCollection(const QString& slug, int revision)
   m_ExternalsTitle->hide();
   m_Externals->hide();
   m_Pages->setCurrentIndex(1);
-  updateAccount();
-
-  m_Client.fetchRevision(domain(), slug, revision, true);
-
-  show();
-  raise();
-  activateWindow();
 }
 
 void CollectionDownloader::onRevisionDone(const CollectionRevision& revision)
@@ -1088,11 +1124,16 @@ void CollectionDownloader::showRevision()
   m_Name->setText(c.name);
 
   QStringList by;
-  by << tr("by %1").arg(c.author);
+  if (!c.author.isEmpty()) {
+    by << tr("by %1").arg(c.author);
+  }
   if (!c.category.isEmpty()) {
     by << c.category;
   }
-  by << tr("revision %1").arg(c.revision);
+  const bool isLocal = c.slug.isEmpty();
+  if (!isLocal) {
+    by << tr("revision %1").arg(c.revision);
+  }
   if (c.updated.isValid()) {
     by << tr("updated %1")
               .arg(QLocale().toString(c.updated.toLocalTime().date(),
@@ -1100,7 +1141,9 @@ void CollectionDownloader::showRevision()
   }
   by << tr("%1 files").arg(m_Revision.files.size());
   by << localizedByteSize(c.totalSize);
-  by << tr("%1 endorsements").arg(compactNumber(c.endorsements));
+  if (!isLocal) {
+    by << tr("%1 endorsements").arg(compactNumber(c.endorsements));
+  }
   m_Byline->setText(by.join("  \u00b7  "));
 
   QString text = c.summary;
