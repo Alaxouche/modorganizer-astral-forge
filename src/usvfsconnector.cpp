@@ -39,12 +39,14 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <format>
 #include <iomanip>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <qstandardpaths.h>
 #include <scopeguard.h>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <usvfs.h>
 
 #include <tlhelp32.h>
@@ -376,6 +378,100 @@ const TreeFile& treeFile()
     return t;
   }();
   return f;
+}
+
+// usvfsVirtualRelinkDirectory and its two companions, which only the usvfs builds that
+// can change a part of the tree have; MO2_VFS_NO_RELINK builds all of it for any
+// change, as before
+struct DirectorySource
+{
+  LPCWSTR path;
+  unsigned int flags;
+  LPCWSTR listing;
+};
+using RelinkDirectory     = BOOL(WINAPI*)(LPCWSTR, const DirectorySource*, size_t);
+using ForgetSource        = BOOL(WINAPI*)(LPCWSTR);
+using MappingsUnpublished = BOOL(WINAPI*)();
+
+struct Relink
+{
+  RelinkDirectory directory       = nullptr;
+  ForgetSource forget             = nullptr;
+  MappingsUnpublished unpublished = nullptr;
+
+  explicit operator bool() const { return directory != nullptr; }
+};
+
+const Relink& relink()
+{
+  static const Relink f = [] {
+    Relink r;
+    if (!qEnvironmentVariableIsSet("MO2_VFS_NO_RELINK")) {
+      HMODULE dll = GetModuleHandleW(L"usvfs_x64.dll");
+      r.directory = reinterpret_cast<RelinkDirectory>(
+          GetProcAddress(dll, "usvfsVirtualRelinkDirectory"));
+      r.forget = reinterpret_cast<ForgetSource>(
+          GetProcAddress(dll, "usvfsVirtualForgetSource"));
+      r.unpublished = reinterpret_cast<MappingsUnpublished>(
+          GetProcAddress(dll, "usvfsMappingsUnpublished"));
+      if (r.directory == nullptr || r.forget == nullptr || r.unpublished == nullptr) {
+        r = {};
+      }
+    }
+    return r;
+  }();
+  return f;
+}
+
+// A path as the tree compares it: only the case of ASCII letters is ignored
+std::wstring treeKey(std::wstring_view path)
+{
+  std::wstring key(path);
+  for (wchar_t& c : key) {
+    if (c >= L'A' && c <= L'Z') {
+      c += L'a' - L'A';
+    } else if (c == L'/') {
+      c = L'\\';
+    }
+  }
+  while (!key.empty() && key.back() == L'\\') {
+    key.pop_back();
+  }
+  return key;
+}
+
+// which of these places, NoPlace left out, are not in the longest part that is still in
+// order: what has to move to get from one order to the other
+constexpr size_t NoPlace = static_cast<size_t>(-1);
+
+std::vector<char> movedPlaces(const std::vector<size_t>& places)
+{
+  std::vector<char> moved(places.size(), 0);
+  // the index in places of the last element of the best sequence of each length
+  std::vector<size_t> ends;
+  std::vector<size_t> previous(places.size(), NoPlace);
+  for (size_t i = 0; i < places.size(); ++i) {
+    if (places[i] == NoPlace) {
+      continue;
+    }
+    moved[i]      = 1;
+    const auto at = std::lower_bound(ends.begin(), ends.end(), places[i],
+                                     [&](size_t index, size_t place) {
+                                       return places[index] < place;
+                                     });
+    if (at != ends.begin()) {
+      previous[i] = *std::prev(at);
+    }
+    if (at == ends.end()) {
+      ends.push_back(i);
+    } else {
+      *at = i;
+    }
+  }
+  for (size_t i = ends.empty() ? NoPlace : ends.back(); i != NoPlace; i = previous[i]) {
+    moved[i] = 0;
+  }
+  return moved;
 }
 
 constexpr quint32 TreeInfoVersion = 1;
@@ -786,7 +882,45 @@ void UsvfsConnector::recordFolders(const MappingType& mapping, size_t from)
   }
 }
 
-UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping)
+std::vector<UsvfsConnector::FolderState> UsvfsConnector::folderStates() const
+{
+  // the folders are checked on several threads: one after the other, the 50,000 folders
+  // of a large setup took 370 ms of each launch
+  std::vector<FolderState> states(m_LastFolders.size(), Same);
+  if (m_LastFolders.empty()) {
+    return states;
+  }
+
+  const std::size_t threads =
+      std::clamp<std::size_t>(static_cast<std::size_t>(m_RefreshThreads), 1, 16);
+  const std::size_t chunk = (m_LastFolders.size() + threads - 1) / threads;
+  std::vector<std::thread> workers;
+  for (std::size_t first = 0; first < m_LastFolders.size(); first += chunk) {
+    workers.push_back(MOShared::startSafeThread([this, &states, first, chunk] {
+      const std::size_t last = std::min(first + chunk, m_LastFolders.size());
+      for (std::size_t i = first; i < last; ++i) {
+        const MappedFolder& folder = m_LastFolders[i];
+        WIN32_FILE_ATTRIBUTE_DATA attributes;
+        const bool exists = GetFileAttributesExW(folder.path.c_str(),
+                                                 GetFileExInfoStandard, &attributes);
+        if (exists ? sameTime(attributes.ftLastWriteTime, folder.writeTime)
+                   : sameTime(FILETIME{}, folder.writeTime)) {
+          // the same time, or still missing
+          continue;
+        }
+        states[i] = exists ? Changed : Missing;
+      }
+    }));
+  }
+  for (std::thread& worker : workers) {
+    worker.join();
+  }
+  return states;
+}
+
+UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping,
+                                                 size_t tailStart,
+                                                 std::vector<FolderState>& states)
 {
   // the reason of every rebuild is logged at info: a rebuild costs seconds a reuse
   // saves
@@ -796,9 +930,22 @@ UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping)
     return Reuse::None;
   }
 
-  if (!sameMapping(mapping, m_LastMapping)) {
-    log::info("the mapping changed, rebuilding the VFS: {}",
+  // Changing the tree where it is would change it under the programs that read it. One
+  // that they do not see yet can be changed.
+  const bool canRelink = relink() && (relink().unpublished() || vfsProcessCount() == 0);
+  const char* const then = canRelink ? "updating" : "rebuilding";
+
+  bool isMappingChanged = false;
+  if (tailStart != m_TailStart) {
+    log::info("overwrite moved in the mapping (#{} to #{}), {} the VFS", m_TailStart,
+              tailStart, then);
+    isMappingChanged = true;
+  } else if (!sameMapping(mapping, m_LastMapping)) {
+    log::info("the mapping changed, {} the VFS: {}", then,
               mappingChange(mapping, m_LastMapping));
+    isMappingChanged = true;
+  }
+  if (isMappingChanged && !canRelink) {
     return Reuse::None;
   }
 
@@ -807,40 +954,23 @@ UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping)
     return Reuse::None;
   }
 
-  // the folders are checked on several threads: one after the other, the 50,000 folders
-  // of a large setup took 370 ms of each launch
-  enum FolderState : char
-  {
-    Same,
-    Changed,
-    Gone
-  };
-  std::vector<char> states(m_LastFolders.size(), Same);
-  if (!m_LastFolders.empty()) {
-    const std::size_t threads =
-        std::clamp<std::size_t>(static_cast<std::size_t>(m_RefreshThreads), 1, 16);
-    const std::size_t chunk = (m_LastFolders.size() + threads - 1) / threads;
-    std::vector<std::thread> workers;
-    for (std::size_t first = 0; first < m_LastFolders.size(); first += chunk) {
-      workers.push_back(MOShared::startSafeThread([this, &states, first, chunk] {
-        const std::size_t last = std::min(first + chunk, m_LastFolders.size());
-        for (std::size_t i = first; i < last; ++i) {
-          const MappedFolder& folder = m_LastFolders[i];
-          WIN32_FILE_ATTRIBUTE_DATA attributes;
-          const bool exists = GetFileAttributesExW(folder.path.c_str(),
-                                                   GetFileExInfoStandard, &attributes);
-          if (exists ? sameTime(attributes.ftLastWriteTime, folder.writeTime)
-                     : sameTime(FILETIME{}, folder.writeTime)) {
-            // the same time, or still missing
-            continue;
-          }
-          states[i] = exists ? Changed : Gone;
-        }
-      }));
+  states = folderStates();
+
+  if (canRelink) {
+    const auto changed = std::count_if(states.begin(), states.end(), [](FolderState s) {
+      return s != Same;
+    });
+    if (changed > 0) {
+      const auto first = std::find_if(states.begin(), states.end(), [](FolderState s) {
+        return s != Same;
+      });
+      log::info("{} {}{}, updating the VFS",
+                QString::fromStdWString(m_LastFolders[first - states.begin()].path),
+                *first == Changed ? "changed" : "is gone",
+                changed > 1 ? std::format(" with {} other folders", changed - 1)
+                            : std::string());
     }
-    for (std::thread& worker : workers) {
-      worker.join();
-    }
+    return isMappingChanged || changed > 0 ? Reuse::Changes : Reuse::All;
   }
 
   bool changed = false;
@@ -870,6 +1000,417 @@ UsvfsConnector::Reuse UsvfsConnector::howToReuse(const MappingType& mapping)
   }
 
   return changed ? Reuse::Tail : Reuse::All;
+}
+
+bool UsvfsConnector::relinkChanges(const MappingType& mapping, size_t tailStart,
+                                   const std::vector<FolderState>& states)
+{
+  // more than this is not worth it: linking everything takes seconds at most
+  constexpr size_t MaxFolders  = 8000;
+  constexpr size_t MaxSources  = 40000;
+  constexpr size_t MaxMappings = 500;
+
+  const auto giveUp = [](const std::string& why) {
+    log::info("rebuilding the VFS: {}", why);
+    return false;
+  };
+
+  struct Place
+  {
+    // the source with the separators of MappedFolder::path
+    std::wstring folder;
+    // both as they are linked
+    std::wstring source;
+    std::wstring destination;
+    std::wstring key;
+  };
+  const auto placesOf = [](const MappingType& mappings) {
+    std::vector<Place> places;
+    places.reserve(mappings.size());
+    for (const Mapping& m : mappings) {
+      std::wstring destination = m.destination.toStdWString();
+      std::wstring key         = treeKey(destination);
+      places.push_back({QDir::toNativeSeparators(m.source).toStdWString(),
+                        m.source.toStdWString(), std::move(destination),
+                        std::move(key)});
+    }
+    return places;
+  };
+  const std::vector<Place> places     = placesOf(mapping);
+  const std::vector<Place> lastPlaces = placesOf(m_LastMapping);
+
+  // where the mappings of the tree are in the new ones
+  std::vector<size_t> newIndex(m_LastMapping.size(), NoPlace);
+  std::vector<char> isNew(mapping.size(), 1);
+  std::unordered_map<std::wstring, size_t> bySource;
+  {
+    const auto keyOf = [](const Mapping& m, const Place& p) {
+      return lowerCase(p.folder.c_str()) + L'|' + p.key +
+             (m.isDirectory ? L'd' : L'f') + (m.createTarget ? L't' : L'-');
+    };
+    std::unordered_map<std::wstring, size_t> byKey;
+    for (size_t i = 0; i < mapping.size(); ++i) {
+      if (!byKey.emplace(keyOf(mapping[i], places[i]), i).second) {
+        return giveUp("a folder is mapped twice");
+      }
+      bySource.emplace(lowerCase(places[i].folder.c_str()), i);
+    }
+    for (size_t i = 0; i < m_LastMapping.size(); ++i) {
+      const auto it = byKey.find(keyOf(m_LastMapping[i], lastPlaces[i]));
+      if (it != byKey.end() && isNew[it->second]) {
+        newIndex[i]       = it->second;
+        isNew[it->second] = 0;
+      }
+    }
+  }
+  const std::vector<char> isMoved = movedPlaces(newIndex);
+
+  size_t mappingChanges = std::count(isNew.begin(), isNew.end(), 1);
+  for (size_t i = 0; i < newIndex.size(); ++i) {
+    const bool isGone = newIndex[i] == NoPlace;
+    if (isGone || isMoved[i]) {
+      ++mappingChanges;
+      if (!m_LastMapping[i].isDirectory) {
+        return giveUp("a mapped file changed");
+      }
+    }
+    if (!isGone && (i < m_TailStart) != (newIndex[i] < tailStart)) {
+      return giveUp("a mapping went to the other side of overwrite");
+    }
+  }
+  if (mappingChanges > MaxMappings) {
+    return giveUp(std::format("{} mappings changed", mappingChanges));
+  }
+
+  // the virtual folders to link again, by their key: the order has the parents first
+  struct Target
+  {
+    std::wstring destination;
+    // indexes in folders
+    std::vector<size_t> sources;
+  };
+  std::map<std::wstring, Target> targets;
+
+  const QStringList skipped =
+      m_SkipSettings.mid(m_SkipSettings.indexOf(QString("/")) + 1);
+  const auto isSkipped = [&skipped](std::wstring_view relative) {
+    if (skipped.isEmpty()) {
+      return false;
+    }
+    for (const QString& part :
+         QString::fromWCharArray(relative.data(),
+                                 static_cast<qsizetype>(relative.size()))
+             .split('\\', Qt::SkipEmptyParts)) {
+      if (skipped.contains(part, Qt::CaseInsensitive)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // relative is empty or starts with a separator
+  const auto touch = [&](const Place& place, std::wstring_view relative) {
+    if (isSkipped(relative)) {
+      return;
+    }
+    std::wstring key = place.key + treeKey(relative);
+    if (!targets.contains(key)) {
+      targets.emplace(std::move(key),
+                      Target{place.destination + std::wstring(relative), {}});
+    }
+  };
+  const auto relativeTo = [](const Place& place, const std::wstring& path) {
+    return std::wstring_view(path).substr(std::min(place.folder.size(), path.size()));
+  };
+  const auto parentOf = [](std::wstring_view relative) {
+    return relative.substr(0, relative.find_last_of(L'\\'));
+  };
+
+  std::vector<MappedFolder> folders;
+  folders.reserve(m_LastFolders.size());
+  std::vector<std::wstring> forgotten;
+  std::vector<size_t> changedFiles;
+  // indexes in folders
+  std::vector<size_t> changed;
+
+  for (size_t i = 0; i < m_LastFolders.size(); ++i) {
+    MappedFolder& folder = m_LastFolders[i];
+    const size_t last    = folder.mapping;
+    const Place& place   = lastPlaces[last];
+    const auto relative  = relativeTo(place, folder.path);
+
+    if (newIndex[last] == NoPlace) {
+      touch(place, relative);
+      if (relative.empty() && !bySource.contains(lowerCase(folder.path.c_str()))) {
+        forgotten.push_back(place.source);
+      }
+      continue;
+    }
+
+    if (!m_LastMapping[last].isDirectory) {
+      if (states[i] != Same) {
+        WIN32_FILE_ATTRIBUTE_DATA attributes;
+        folder.writeTime = GetFileAttributesExW(folder.path.c_str(),
+                                                GetFileExInfoStandard, &attributes)
+                               ? attributes.ftLastWriteTime
+                               : FILETIME{};
+        changedFiles.push_back(newIndex[last]);
+      }
+      folder.mapping = newIndex[last];
+      folders.push_back(std::move(folder));
+      continue;
+    }
+
+    if (relative.empty() && states[i] != Same &&
+        (states[i] == Missing || sameTime(folder.writeTime, FILETIME{}))) {
+      return giveUp(std::format("{} {}", MOShared::ToString(folder.path, true),
+                                states[i] == Missing ? "is gone" : "is new"));
+    }
+
+    if (isMoved[last]) {
+      touch(place, relative);
+    }
+    if (states[i] == Missing) {
+      touch(place, relative);
+      touch(place, parentOf(relative));
+      forgotten.push_back(place.source + std::wstring(relative));
+      continue;
+    }
+    if (states[i] == Changed) {
+      touch(place, relative);
+      changed.push_back(folders.size());
+    }
+    folder.mapping = newIndex[last];
+    folders.push_back(std::move(folder));
+  }
+
+  const auto addWalked = [&](std::vector<MappedFolder> walked) {
+    for (MappedFolder& folder : walked) {
+      const Place& place = places[folder.mapping];
+      touch(place, relativeTo(place, folder.path));
+      folders.push_back(std::move(folder));
+    }
+  };
+
+  // the folders that appeared in the changed ones
+  if (!changed.empty()) {
+    std::unordered_set<size_t> mappings;
+    for (const size_t i : changed) {
+      mappings.insert(folders[i].mapping);
+    }
+    std::unordered_set<std::wstring> known;
+    for (const MappedFolder& folder : folders) {
+      if (mappings.contains(folder.mapping)) {
+        known.insert(lowerCase(folder.path.c_str()));
+      }
+    }
+
+    for (const size_t i : changed) {
+      if (targets.size() > MaxFolders) {
+        break;
+      }
+      const std::wstring path = folders[i].path;
+      const size_t index      = folders[i].mapping;
+      // the time before the entries, as walkMapping
+      WIN32_FILE_ATTRIBUTE_DATA attributes;
+      std::vector<std::wstring> names, newFolders;
+      if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attributes) ||
+          !forEachEntry(path, [&](const WIN32_FIND_DATAW& data) {
+            if (index >= tailStart) {
+              names.push_back(lowerCase(data.cFileName));
+            }
+            if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+              std::wstring child = path + L"\\" + data.cFileName;
+              if (!known.contains(lowerCase(child.c_str()))) {
+                newFolders.push_back(std::move(child));
+              }
+            }
+          })) {
+        return giveUp(
+            std::format("{} could not be read", MOShared::ToString(path, true)));
+      }
+      std::sort(names.begin(), names.end());
+      folders[i].writeTime = attributes.ftLastWriteTime;
+      folders[i].names     = std::move(names);
+      for (const std::wstring& folder : newFolders) {
+        addWalked(walkMapping(folder, true, index, index >= tailStart));
+      }
+    }
+  }
+
+  for (size_t i = 0; i < mapping.size(); ++i) {
+    if (!isNew[i] || targets.size() > MaxFolders) {
+      continue;
+    }
+    if (!mapping[i].isDirectory) {
+      return giveUp("a mapped file is new");
+    }
+    auto walked = walkMapping(places[i].folder, true, i, i >= tailStart);
+    if (walked.empty() || sameTime(walked.front().writeTime, FILETIME{})) {
+      return giveUp(
+          std::format("{} is not there", MOShared::ToString(places[i].folder, true)));
+    }
+    addWalked(std::move(walked));
+  }
+
+  if (targets.size() > MaxFolders) {
+    return giveUp(std::format("more than {} folders changed", MaxFolders));
+  }
+
+  // A mapping that leads into a folder linked again puts entries there that are in none
+  // of its sources
+  std::unordered_set<std::wstring> destinations;
+  for (size_t i = 0; i < mapping.size(); ++i) {
+    if (!destinations.insert(places[i].key).second && mapping[i].isDirectory) {
+      continue;
+    }
+    std::wstring parent = places[i].key;
+    for (size_t at = parent.rfind(L'\\'); at != std::wstring::npos;
+         at        = parent.rfind(L'\\')) {
+      parent.resize(at);
+      if (targets.contains(parent)) {
+        return giveUp(std::format("{} is mapped into a folder that changed",
+                                  MOShared::ToString(places[i].folder, true)));
+      }
+    }
+  }
+
+  // the sources of each
+  size_t sourceCount = 0;
+  if (!targets.empty()) {
+    std::wstring key;
+    for (size_t i = 0; i < folders.size(); ++i) {
+      const size_t index = folders[i].mapping;
+      if (!mapping[index].isDirectory) {
+        continue;
+      }
+      key = places[index].key;
+      key += treeKey(relativeTo(places[index], folders[i].path));
+      const auto it = targets.find(key);
+      if (it != targets.end()) {
+        it->second.sources.push_back(i);
+        ++sourceCount;
+      }
+    }
+  }
+  if (sourceCount > MaxSources) {
+    return giveUp(std::format("{} folders to read again", sourceCount));
+  }
+
+  struct Source
+  {
+    size_t folder;
+    std::wstring path;
+    std::wstring listing;
+    bool isRead = false;
+  };
+  std::vector<Source> sources;
+  sources.reserve(sourceCount);
+  for (auto& [key, target] : targets) {
+    // in the order they are linked; a mapping has a folder once
+    std::sort(target.sources.begin(), target.sources.end(), [&](size_t a, size_t b) {
+      return folders[a].mapping < folders[b].mapping;
+    });
+    for (size_t& i : target.sources) {
+      const Place& place = places[folders[i].mapping];
+      sources.push_back(
+          {i, place.source + std::wstring(relativeTo(place, folders[i].path)), {}});
+      i = sources.size() - 1;
+    }
+  }
+
+  {
+    std::atomic<size_t> next = 0;
+    const auto readSources   = [&] {
+      for (size_t i = next++; i < sources.size(); i = next++) {
+        Source& source             = sources[i];
+        const MappedFolder& folder = folders[source.folder];
+        source.isRead = forEachEntry(folder.path, [&](const WIN32_FIND_DATAW& data) {
+          source.listing += data.cFileName;
+          if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            source.listing.push_back(L'\\');
+          }
+          source.listing.push_back(L'\0');
+        });
+        // a mapped folder that is not there gives nothing, as when it is linked; below
+        // one, or with a long path, it is a folder that cannot be read
+        source.isRead =
+            source.isRead || (sameTime(folder.writeTime, FILETIME{}) &&
+                              folder.path == places[folder.mapping].folder &&
+                              folder.path.size() < MAX_PATH - 2);
+        source.listing.push_back(L'\0');
+      }
+    };
+    const size_t threadCount = std::min<size_t>(
+        std::clamp(std::thread::hardware_concurrency(), 2u, 8u), sources.size() / 16);
+    std::vector<std::thread> threads;
+    for (size_t i = 0; i < threadCount; ++i) {
+      threads.push_back(MOShared::startSafeThread(readSources));
+    }
+    readSources();
+    for (std::thread& thread : threads) {
+      thread.join();
+    }
+  }
+  for (const Source& source : sources) {
+    if (!source.isRead) {
+      return giveUp(
+          std::format("{} could not be read", MOShared::ToString(source.path, true)));
+    }
+  }
+
+  // from here on the tree changes
+  for (const std::wstring& source : forgotten) {
+    relink().forget(source.c_str());
+  }
+
+  std::vector<DirectorySource> given;
+  for (const auto& [key, target] : targets) {
+    if (target.sources.empty()) {
+      // gone with its entry in its parent, linked before it
+      const auto at = key.rfind(L'\\');
+      if (at == std::wstring::npos || !targets.contains(key.substr(0, at))) {
+        return giveUp("nothing is mapped to a folder any more");
+      }
+      continue;
+    }
+    given.clear();
+    for (const size_t i : target.sources) {
+      const Mapping& m = mapping[folders[sources[i].folder].mapping];
+      given.push_back(
+          {sources[i].path.c_str(),
+           (m.createTarget ? LINKFLAG_CREATETARGET : 0u) | LINKFLAG_RECURSIVE,
+           sources[i].listing.c_str()});
+    }
+    if (!relink().directory(target.destination.c_str(), given.data(), given.size())) {
+      const DWORD error = GetLastError();
+      return giveUp(std::format("{} could not be updated ({})",
+                                MOShared::ToString(target.destination, true), error));
+    }
+  }
+
+  for (const size_t i : changedFiles) {
+    // the program that wrote the file can have changed its link; the last mapping that
+    // leads to it wins
+    for (size_t j = i + 1; j < mapping.size(); ++j) {
+      if (places[i].key == places[j].key ||
+          places[i].key.starts_with(places[j].key + L'\\')) {
+        return giveUp("a mapped file is mapped over");
+      }
+    }
+    usvfsVirtualLinkFile(places[i].source.c_str(), places[i].destination.c_str(), 0);
+  }
+
+  log::debug("{} virtual folders linked again from {} folders, {} mappings changed",
+             targets.size(), sources.size(), mappingChanges);
+
+  m_LastFolders    = std::move(folders);
+  m_LastMapping    = mapping;
+  m_TailStart      = tailStart;
+  m_TreeSaved      = false;
+  m_HasLastMapping = true;
+  checkOtherInstances(true);
+  return true;
 }
 
 void UsvfsConnector::linkMappings(const MappingType& mapping, size_t from,
@@ -1023,13 +1564,8 @@ void UsvfsConnector::updateMapping(
     savedTree = readSavedMapping(mapping, tailStart);
   }
 
-  Reuse reuse = Reuse::None;
-  if (m_HasLastMapping && tailStart != m_TailStart) {
-    log::info("overwrite moved in the mapping (#{} to #{}), rebuilding the VFS",
-              m_TailStart, tailStart);
-  } else {
-    reuse = howToReuse(mapping);
-  }
+  std::vector<FolderState> states;
+  Reuse reuse = howToReuse(mapping, tailStart, states);
 
   // Relinking the tail adds to the tree the running programs read. A usvfs that builds
   // aside builds a new tree for them instead, which they move to at the next launch.
@@ -1058,6 +1594,10 @@ void UsvfsConnector::updateMapping(
     }
   }
 
+  if (reuse == Reuse::Changes && !relinkChanges(mapping, tailStart, states)) {
+    reuse = Reuse::None;
+  }
+
   if (reuse != Reuse::None) {
     if (reuse == Reuse::Tail) {
       // noted first, as for a full build
@@ -1065,8 +1605,12 @@ void UsvfsConnector::updateMapping(
       linkMappings(mapping, m_TailStart, false);
     }
 
-    log::info("VFS reused{} in {} ms",
-              reuse == Reuse::Tail ? ", overwrite relinked" : "", msSinceStart());
+    if (reuse == Reuse::Changes) {
+      log::info("VFS updated in {} ms", msSinceStart());
+    } else {
+      log::info("VFS reused{} in {} ms",
+                reuse == Reuse::Tail ? ", overwrite relinked" : "", msSinceStart());
+    }
 
     if (!verify) {
       return;

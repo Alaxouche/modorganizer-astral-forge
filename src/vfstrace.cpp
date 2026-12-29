@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -57,33 +58,80 @@ constexpr ULONGLONG StartTimeoutMs = 60 * 1000;
 constexpr ULONGLONG PollMs         = 1000;
 constexpr int MaxLines             = 65536;
 
-QStringList readList(const QString& file)
+struct ListedFile
+{
+  QString path;
+  // when the list was written, -1 when not known
+  int64_t size = -1;
+};
+
+using FileList = std::vector<ListedFile>;
+
+// a path per line, with its size after a tab once save() has written it
+FileList readList(const QString& file)
 {
   QFile f(file);
   if (!f.open(QIODevice::ReadOnly)) {
     return {};
   }
-  QStringList lines;
+  FileList lines;
   while (!f.atEnd()) {
     const QByteArray line = f.readLine().trimmed();
-    if (!line.isEmpty()) {
-      lines.push_back(QString::fromUtf8(line));
+    if (line.isEmpty()) {
+      continue;
     }
+    ListedFile listed;
+    const auto tab = line.lastIndexOf('\t');
+    if (tab > 0) {
+      bool ok           = false;
+      const qint64 size = line.mid(tab + 1).toLongLong(&ok);
+      listed.size       = ok ? size : -1;
+    }
+    listed.path = QString::fromUtf8(tab > 0 ? line.left(tab) : line);
+    lines.push_back(std::move(listed));
   }
   return lines;
 }
 
-bool writeList(const QString& file, const QStringList& lines)
+bool writeList(const QString& file, const FileList& lines)
 {
   QSaveFile f(file);
   if (!f.open(QIODevice::WriteOnly)) {
     return false;
   }
-  for (const QString& line : lines) {
-    f.write(line.toUtf8());
+  for (const ListedFile& line : lines) {
+    f.write(line.path.toUtf8());
+    if (line.size >= 0) {
+      f.write("\t");
+      f.write(QByteArray::number(static_cast<qint64>(line.size)));
+    }
     f.write("\n");
   }
   return f.commit();
+}
+
+// The largest file to read for the budget to reach the end of the list. A program waits
+// about as long for the disk to find a small file as a large one: without this, the
+// large textures at the beginning used the budget and most files were not read.
+uint64_t fileLimit(const FileList& files, uint64_t budget)
+{
+  std::vector<uint64_t> sizes;
+  sizes.reserve(files.size());
+  for (const ListedFile& file : files) {
+    if (file.size >= 0 && static_cast<uint64_t>(file.size) <= MaxFileBytes) {
+      sizes.push_back(static_cast<uint64_t>(file.size));
+    }
+  }
+  std::sort(sizes.begin(), sizes.end());
+
+  uint64_t sum = 0;
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    sum += sizes[i];
+    if (sum > budget) {
+      return i > 0 ? sizes[i - 1] : 0;
+    }
+  }
+  return MaxFileBytes;
 }
 
 QString listFileOf(const QString& binary)
@@ -158,8 +206,8 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
 {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 
-  const QString name      = QFileInfo(QString::fromStdWString(listFile)).fileName();
-  const QStringList files = readList(QString::fromStdWString(listFile));
+  const QString name   = QFileInfo(QString::fromStdWString(listFile)).fileName();
+  const FileList files = readList(QString::fromStdWString(listFile));
 
   MEMORYSTATUSEX memory = {};
   memory.dwLength       = sizeof(memory);
@@ -168,23 +216,25 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
     budget = std::min<uint64_t>(budget, memory.ullAvailPhys / 2);
   }
 
+  const uint64_t maxFile = fileLimit(files, budget);
+
   const ULONGLONG started = GetTickCount64();
   ULONGLONG lastCheck     = 0;
   bool seen               = false;
   bool ended              = false;
   bool stopped            = false;
 
-  int next           = 0;
-  bool reading       = !files.isEmpty();
+  size_t next        = 0;
+  bool reading       = !files.empty();
   uint64_t readBytes = 0;
   int readFiles = 0, skipped = 0, missing = 0;
   std::vector<char> buffer(reading ? 1024 * 1024 : 0);
 
   auto summary = [&] {
-    log::info("vfs trace: read ahead {} of the {} files listed in {} ({} MiB, {} too "
-              "large or past the budget, {} gone) in {:.1f} s",
-              readFiles, files.size(), name, readBytes >> 20, skipped, missing,
-              (GetTickCount64() - started) / 1000.0);
+    log::info("vfs trace: read ahead {} of the {} files listed in {} ({} MiB, {} over "
+              "{} KiB or past the budget, {} gone) in {:.1f} s",
+              readFiles, files.size(), name, readBytes >> 20, skipped, maxFile >> 10,
+              missing, (GetTickCount64() - started) / 1000.0);
   };
 
   for (;;) {
@@ -226,7 +276,12 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
       continue;
     }
 
-    const std::wstring path = files[next++].toStdWString();
+    const ListedFile& file = files[next++];
+    if (file.size >= 0 && static_cast<uint64_t>(file.size) > maxFile) {
+      ++skipped;
+      continue;
+    }
+    const std::wstring path = file.path.toStdWString();
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -235,8 +290,7 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
       continue;
     }
     LARGE_INTEGER size = {};
-    if (!GetFileSizeEx(h, &size) ||
-        static_cast<uint64_t>(size.QuadPart) > MaxFileBytes ||
+    if (!GetFileSizeEx(h, &size) || static_cast<uint64_t>(size.QuadPart) > maxFile ||
         readBytes + static_cast<uint64_t>(size.QuadPart) > budget) {
       ++skipped;
       CloseHandle(h);
@@ -264,11 +318,11 @@ void VfsTrace::run(std::wstring listFile, bool tracing)
 
   // a program that ended, or the files opened until Mod Organizer closes
   if (tracing && seen && (ended || stopped)) {
-    save(listFile);
+    save(listFile, ended);
   }
 }
 
-void VfsTrace::save(const std::wstring& listFile)
+void VfsTrace::save(const std::wstring& listFile, bool readSizes)
 {
   const QString list  = QString::fromStdWString(listFile);
   const QString fresh = list + ".new";
@@ -281,24 +335,45 @@ void VfsTrace::save(const std::wstring& listFile)
     return;
   }
 
-  QStringList lines       = readList(fresh);
-  const QStringList older = readList(list);
+  FileList lines       = readList(fresh);
+  const FileList older = readList(list);
   QFile::remove(fresh);
 
   // a short run (quit at the menu, a crash) keeps what the runs before read too, after
   // its own files
   if (lines.size() < older.size() / 2) {
     std::unordered_set<QString> listed;
-    for (const QString& line : lines) {
-      listed.insert(line.toLower());
+    for (const ListedFile& line : lines) {
+      listed.insert(line.path.toLower());
     }
-    for (const QString& line : older) {
+    for (const ListedFile& line : older) {
       if (lines.size() >= MaxLines) {
         break;
       }
-      if (listed.insert(line.toLower()).second) {
+      if (listed.insert(line.path.toLower()).second) {
         lines.push_back(line);
       }
+    }
+  }
+
+  // the sizes, so that the next start knows what to read without asking the disk; when
+  // Mod Organizer closes, it does not wait for that and keeps the ones known
+  std::unordered_map<QString, int64_t> known;
+  if (!readSizes) {
+    for (const ListedFile& line : older) {
+      known.emplace(line.path.toLower(), line.size);
+    }
+  }
+  for (ListedFile& line : lines) {
+    if (readSizes && !m_Stop) {
+      WIN32_FILE_ATTRIBUTE_DATA data = {};
+      if (GetFileAttributesExW(line.path.toStdWString().c_str(), GetFileExInfoStandard,
+                               &data)) {
+        line.size =
+            (static_cast<int64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+      }
+    } else if (const auto it = known.find(line.path.toLower()); it != known.end()) {
+      line.size = it->second;
     }
   }
 
