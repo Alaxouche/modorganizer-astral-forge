@@ -177,6 +177,14 @@ can load it; the MO2 Astral Forge executable also uses the functions it adds.
     caller gives: another DLL, another identifier or a damaged file is refused and the
     current tree stays as it was. The caller has to check that the folders the tree was
     built from have not changed.
+13. **A part of the tree linked again.** `usvfsVirtualRelinkDirectory` (new export,
+    forge.20) makes one virtual directory what linking its sources one after the other
+    would make it, from their listings, and leaves the rest of the tree alone. A change
+    in one mod of 3,700 then costs the directories it touches instead of a new tree.
+    `usvfsVirtualForgetSource` drops the way back from the files of a source that is no
+    longer linked, and `usvfsMappingsUnpublished` tells that no other process sees the
+    current tree, so that it can be changed. A test compares the result with a new tree
+    over 200 random changes.
 
 ## Measured
 

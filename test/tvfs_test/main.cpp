@@ -28,6 +28,9 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <optional>
+#include <random>
+#include <set>
 
 #include <inject.h>
 #include <stringutils.h>
@@ -860,6 +863,167 @@ TEST_F(USVFSTestAuto, SavedMappingsLoadAsTheyWere)
   EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(LR"(C:\np3.exe)"));
 
   DeleteFileW(file.c_str());
+}
+
+namespace
+{
+// a made-up source: the names of its files and folders, relative, parents first
+using FakeSource = std::set<std::wstring>;
+
+std::wstring listingOf(const FakeSource& source)
+{
+  std::wstring listing;
+  for (const std::wstring& entry : source) {
+    listing += entry + L'\0';
+  }
+  return listing + L'\0';
+}
+
+// what a source holds directly in a folder ("" or "a\\b\\"), or nothing when it does not
+// have the folder
+std::optional<std::wstring> levelOf(const FakeSource& source, const std::wstring& folder)
+{
+  if (!folder.empty() && !source.contains(folder)) {
+    return {};
+  }
+  std::wstring listing;
+  for (const std::wstring& entry : source) {
+    if (entry.size() > folder.size() && entry.starts_with(folder)) {
+      const size_t slash = entry.find(L'\\', folder.size());
+      if (slash == std::wstring::npos || slash + 1 == entry.size()) {
+        listing += entry.substr(folder.size()) + L'\0';
+      }
+    }
+  }
+  return listing + L'\0';
+}
+
+FakeSource randomSource(std::mt19937& random)
+{
+  const auto pick = [&](int n) {
+    return static_cast<int>(random() % n);
+  };
+  FakeSource source;
+  for (int i = pick(12); i > 0; --i) {
+    std::wstring path;
+    for (int depth = pick(4); depth > 0; --depth) {
+      path += L"dir" + std::to_wstring(pick(3)) + L"\\";
+      source.insert(path);
+    }
+    static const wchar_t* const suffixes[] = {L".txt", L".dll", L".exe", L".skipped"};
+    source.insert(path + L"file" + std::to_wstring(pick(5)) + suffixes[pick(4)]);
+  }
+  return source;
+}
+}  // namespace
+
+TEST_F(USVFSTestAuto, RelinkedDirectoriesAreAsLinkedAgain)
+{
+  usvfsClearSkipFileSuffixes();
+  usvfsAddSkipFileSuffix(L".skipped");
+  usvfsClearSkipDirectories();
+
+  const std::wstring destination = LR"(C:\logs)";
+  const auto flagsOf             = [](size_t index) -> unsigned int {
+    // one source in the middle and the last one take the new files
+    return LINKFLAG_RECURSIVE |
+           (index == 9 || index == 4 ? LINKFLAG_CREATETARGET : 0);
+  };
+  const auto nameOf = [](size_t id) {
+    return LR"(C:\made up/mod)" + std::to_wstring(id);
+  };
+
+  std::mt19937 random(20261229);
+  std::vector<std::pair<size_t, FakeSource>> sources;
+  size_t nextId = 0;
+  for (int i = 0; i < 10; ++i) {
+    sources.emplace_back(nextId++, randomSource(random));
+  }
+
+  const auto linkAll = [&] {
+    usvfsClearVirtualMappings();
+    for (size_t i = 0; i < sources.size(); ++i) {
+      ASSERT_EQ(TRUE, usvfsVirtualLinkDirectoryListing(
+                          nameOf(sources[i].first).c_str(), destination.c_str(),
+                          flagsOf(i), listingOf(sources[i].second).c_str()));
+    }
+  };
+
+  linkAll();
+  EXPECT_EQ(TRUE, usvfsMappingsUnpublished());
+  usvfsPublishMappings();
+  EXPECT_EQ(FALSE, usvfsMappingsUnpublished());
+
+  for (int round = 0; round < 200; ++round) {
+    // a source is changed, replaced by another, or moved
+    const size_t at = random() % sources.size();
+    switch (random() % 3) {
+    case 0:
+      sources[at].second = randomSource(random);
+      break;
+    case 1:
+      usvfsVirtualForgetSource(nameOf(sources[at].first).c_str());
+      sources[at] = {nextId++, randomSource(random)};
+      break;
+    default:
+      std::swap(sources[at], sources[random() % sources.size()]);
+      break;
+    }
+
+    std::set<std::wstring> folders{L""};
+    for (const auto& [id, source] : sources) {
+      for (const std::wstring& entry : source) {
+        if (entry.ends_with(L'\\')) {
+          folders.insert(entry);
+        }
+      }
+    }
+    // the order of the names has the parents first
+    for (const std::wstring& folder : folders) {
+      std::vector<std::wstring> paths, listings;
+      std::vector<unsigned int> flags;
+      for (size_t i = 0; i < sources.size(); ++i) {
+        if (const auto level = levelOf(sources[i].second, folder)) {
+          std::wstring path = nameOf(sources[i].first) + L"\\" + folder;
+          path.pop_back();
+          paths.push_back(path);
+          listings.push_back(*level);
+          flags.push_back(flagsOf(i));
+        }
+      }
+      std::vector<usvfsDirectorySource> given;
+      for (size_t i = 0; i < paths.size(); ++i) {
+        given.push_back({paths[i].c_str(), flags[i], listings[i].c_str()});
+      }
+      std::wstring path = destination + L"\\" + folder;
+      path.pop_back();
+      ASSERT_EQ(TRUE,
+                usvfsVirtualRelinkDirectory(path.c_str(), given.data(), given.size()));
+    }
+
+    const std::string relinked = dumpOfTree();
+    linkAll();
+    ASSERT_EQ(dumpOfTree(), relinked) << "round " << round;
+  }
+
+  // a name that is a file here and a directory there is refused, as is a directory that
+  // is not in the VFS
+  const usvfsDirectorySource mixed[] = {{L"C:\\made up\\a", 0, L"name\\\0"},
+                                        {L"C:\\made up\\b", 0, L"name\0"}};
+  EXPECT_EQ(FALSE, usvfsVirtualRelinkDirectory(destination.c_str(), mixed, 2));
+  EXPECT_EQ(FALSE, usvfsVirtualRelinkDirectory(LR"(C:\not linked)", mixed, 1));
+
+  // the case of a name is the one of the first source that has it
+  usvfsClearVirtualMappings();
+  ASSERT_EQ(TRUE, usvfsVirtualLinkDirectoryListing(L"C:\\made up\\b",
+                                                   destination.c_str(),
+                                                   LINKFLAG_RECURSIVE, L"NAME\0"));
+  const usvfsDirectorySource cases[] = {{L"C:\\made up\\a", 0, L"name\0"},
+                                        {L"C:\\made up\\b", 0, L"NAME\0"}};
+  ASSERT_EQ(TRUE, usvfsVirtualRelinkDirectory(destination.c_str(), cases, 2));
+  EXPECT_NE(std::string::npos, dumpOfTree().find("name -> "));
+
+  usvfsClearSkipFileSuffixes();
 }
 
 int main(int argc, char** argv)

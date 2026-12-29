@@ -149,6 +149,50 @@ extern "C"
                                                          LPCWSTR listing);
 
   /**
+   * what one directory gives to a virtual directory: its path, the flags its link was
+   * made with, and what it holds itself, without the content of its subdirectories.
+   * Each name ends with a null character and the list with an empty name; the name of
+   * a directory ends with a backslash.
+   */
+  typedef struct usvfsDirectorySource
+  {
+    LPCWSTR path;
+    unsigned int flags;
+    LPCWSTR listing;
+  } usvfsDirectorySource;
+
+  /**
+   * Makes a virtual directory what linking these sources one after the other would
+   * make it, without linking anything else again: entries no source has are removed
+   * with all they hold, others are added or given their new source. Only the directory
+   * itself and the entries directly in it are looked at. For a directory that is new
+   * in it, call this again with that directory; parents come first.
+   *
+   * The sources are all those of the directory, in the order they are linked, and no
+   * other link may lead into it. The tree is changed where it is: call it when no
+   * process of the VFS runs, or while usvfsMappingsUnpublished() is TRUE.
+   *
+   * FALSE when the result would depend on more than that, a name that is a file in a
+   * source and a directory in another for example, or when the directory is not in the
+   * VFS. The tree can then be partly changed: clear it and link everything again.
+   */
+  DLLEXPORT BOOL WINAPI usvfsVirtualRelinkDirectory(LPCWSTR destination,
+                                                    const usvfsDirectorySource* sources,
+                                                    size_t count);
+
+  /**
+   * Forgets that the files below a source directory are seen through the VFS, once
+   * usvfsVirtualRelinkDirectory was called for what it was linked to without it.
+   */
+  DLLEXPORT BOOL WINAPI usvfsVirtualForgetSource(LPCWSTR source);
+
+  /**
+   * TRUE when the current links were made since the last clear and not published yet:
+   * no other process sees them, and changing them disturbs none
+   */
+  DLLEXPORT BOOL WINAPI usvfsMappingsUnpublished();
+
+  /**
    * make room in the tree, before linking, for entries more files and directories
    * whose full source paths take chars characters in all. The tree lives in a shared
    * memory block that is otherwise doubled, and copied, each time it is full while

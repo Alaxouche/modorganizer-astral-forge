@@ -161,6 +161,12 @@ public:
   }
 
   /**
+   * @return whether only this process uses the tree: it was made since the last
+   * clear() or replaceWithImage(), and publish() was not called yet
+   */
+  bool isUnpublished() const { return m_PendingMeta != nullptr; }
+
+  /**
    * @brief empties the tree for a new set of links. The tree is not emptied in place:
    * other processes read it at the same time, and freeing its nodes under them made
    * them copy freed nodes, which freed them a second time and broke the block's

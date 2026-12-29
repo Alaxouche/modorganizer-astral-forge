@@ -39,7 +39,9 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 // that they're not completely compatible
 #include <atomic>
 #include <filesystem>
+#include <map>
 #include <mutex>
+#include <set>
 
 namespace bfs = boost::filesystem;
 namespace ush = usvfs::shared;
@@ -1098,6 +1100,259 @@ BOOL WINAPI usvfsVirtualLinkDirectoryListing(LPCWSTR source, LPCWSTR destination
     SetLastError(ERROR_INVALID_DATA);
     return FALSE;
   }
+}
+
+namespace
+{
+
+using CaseInsensitiveLess = usvfs::RedirectionTree::CILess;
+
+// an entry of a virtual directory as linking its sources in their order leaves it
+struct LevelEntry
+{
+  std::string target;
+  usvfs::shared::TreeFlags flags = 0;
+  bool isDirectory               = false;
+  bool isLinked                  = false;
+};
+
+using Level = std::map<std::string, LevelEntry, CaseInsensitiveLess>;
+
+bool sameFlags(const usvfs::RedirectionTree& node, usvfs::shared::TreeFlags flags)
+{
+  for (const auto flag :
+       {usvfs::shared::FLAG_DIRECTORY, usvfs::shared::FLAG_DUMMY,
+        static_cast<usvfs::shared::TreeFlags>(usvfs::shared::FLAG_CREATETARGET)}) {
+    if (node.hasFlag(flag) != ((flags & flag) != 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool sameNode(const usvfs::RedirectionTree& node, const std::string& target,
+              usvfs::shared::TreeFlags flags)
+{
+  return target == node.data().linkTarget.c_str() && sameFlags(node, flags);
+}
+
+bfs::path pathOfUtf8(const std::string& path)
+{
+  return bfs::path(ush::string_cast<std::wstring>(path, ush::CodePage::UTF8));
+}
+
+// the files directly in a source that the inverse table maps back to the VFS
+void relinkInverse(const std::string& sourceU8, const std::string& destinationU8,
+                   const std::set<std::string, CaseInsensitiveLess>& names)
+{
+  auto& table = context->inverseTable();
+  std::set<std::string, CaseInsensitiveLess> missing = names;
+  {
+    // the node is in the memory of the tree, which an insertion can replace: it is let
+    // go of before the insertions
+    auto node = table->findNodeUtf8(sourceU8);
+    if (node.get() != nullptr) {
+      for (auto iter = node->filesBegin(); iter != node->filesEnd();) {
+        const std::string name = iter->second->name();
+        if (iter->second->hasFlag(usvfs::shared::FLAG_DUMMY)) {
+          // a directory
+          ++iter;
+        } else if (!names.contains(name)) {
+          iter = node->erase(iter);
+        } else {
+          if (destinationU8 + "\\" + name == iter->second->data().linkTarget.c_str()) {
+            missing.erase(name);
+          }
+          ++iter;
+        }
+      }
+    }
+  }
+  for (const std::string& name : missing) {
+    table.addFile(pathOfUtf8(sourceU8 + "\\" + name),
+                  usvfs::RedirectionDataLocal(destinationU8 + "\\" + name), true);
+  }
+}
+
+}  // namespace
+
+BOOL WINAPI usvfsVirtualRelinkDirectory(LPCWSTR destination,
+                                        const usvfsDirectorySource* sources,
+                                        size_t count)
+{
+  if (context == nullptr || destination == nullptr || sources == nullptr ||
+      count == 0) {
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+  }
+
+  try {
+    const auto skipDirectories  = context->skipDirectories();
+    const auto skipFileSuffixes = context->skipFileSuffixes();
+
+    std::string destinationU8 =
+        ush::string_cast<std::string>(destination, ush::CodePage::UTF8);
+    while (!destinationU8.empty() &&
+           (destinationU8.back() == '\\' || destinationU8.back() == '/')) {
+      destinationU8.pop_back();
+    }
+
+    // What usvfsVirtualLinkDirectoryListing does for each source, on this level only: a
+    // directory keeps the target of the first source that has it, unless one that takes
+    // the new files comes later; a file has the target of the last one; both keep the
+    // case of the first.
+    Level level;
+    LevelEntry self;
+    std::vector<std::pair<std::string, std::set<std::string, CaseInsensitiveLess>>>
+        inverse;
+
+    for (size_t i = 0; i < count; ++i) {
+      const usvfsDirectorySource& source = sources[i];
+      if (source.path == nullptr || source.listing == nullptr ||
+          (source.flags & (LINKFLAG_FAILIFEXISTS | LINKFLAG_FAILIFSKIPPED)) != 0) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+      }
+
+      const std::string sourceU8 =
+          ush::string_cast<std::string>(source.path, ush::CodePage::UTF8);
+      const bool createTarget = (source.flags & LINKFLAG_CREATETARGET) != 0;
+      const usvfs::shared::TreeFlags directoryFlags =
+          usvfs::shared::FLAG_DIRECTORY | convertRedirectionFlags(source.flags);
+
+      if (i == 0 || createTarget) {
+        self.target = sourceU8 + "\\";
+        self.flags  = directoryFlags;
+      }
+
+      std::set<std::string, CaseInsensitiveLess> inverseNames;
+
+      for (LPCWSTR entry = source.listing; *entry != L'\0'; entry += wcslen(entry) + 1) {
+        std::string name = ush::string_cast<std::string>(entry, ush::CodePage::UTF8);
+        const bool isDirectory = name.back() == '\\';
+        if (isDirectory) {
+          name.pop_back();
+        }
+        if (isDirectory ? fileNameInSkipDirectories(name, skipDirectories)
+                        : fileNameInSkipSuffixes(name, skipFileSuffixes)) {
+          continue;
+        }
+
+        if (!isDirectory && shouldAddToInverseTree(name)) {
+          inverseNames.insert(name);
+        }
+
+        const auto [iter, isNew] = level.try_emplace(name);
+        LevelEntry& wanted       = iter->second;
+        if (isNew) {
+          wanted.isDirectory = isDirectory;
+        } else if (wanted.isDirectory != isDirectory) {
+          SetLastError(ERROR_NOT_SUPPORTED);
+          return FALSE;
+        }
+        if (!isDirectory) {
+          wanted.target = sourceU8 + "\\" + name;
+          // what the links give the files, see usvfsVirtualLinkDirectoryListing
+          wanted.flags = true;
+        } else if (isNew || createTarget) {
+          wanted.target = sourceU8 + "\\" + name + "\\";
+          wanted.flags  = directoryFlags;
+        }
+      }
+
+      inverse.emplace_back(sourceU8, std::move(inverseNames));
+    }
+
+    auto& table        = context->redirectionTable();
+    bool isSelfChanged = false;
+    {
+      // the node is in the memory of the tree, which an insertion can replace: it is let
+      // go of before the insertions
+      auto node = table->findNodeUtf8(destinationU8);
+      if (node.get() == nullptr) {
+        SetLastError(ERROR_PATH_NOT_FOUND);
+        return FALSE;
+      }
+      isSelfChanged = !sameNode(*node, self.target, self.flags);
+
+      for (auto iter = node->filesBegin(); iter != node->filesEnd();) {
+        const auto& child      = *iter->second;
+        const std::string name = child.name();
+        const auto wanted      = level.find(name);
+        if (wanted == level.end()) {
+          iter = node->erase(iter);
+          continue;
+        }
+
+        const auto& target     = child.data().linkTarget;
+        const bool isDirectory = !target.empty() && target[target.size() - 1] == '\\';
+        if (isDirectory != wanted->second.isDirectory) {
+          SetLastError(ERROR_NOT_SUPPORTED);
+          return FALSE;
+        }
+        if (name != wanted->first) {
+          node->setNameCase(iter, wanted->first);
+        }
+        wanted->second.isLinked =
+            sameNode(child, wanted->second.target, wanted->second.flags);
+        ++iter;
+      }
+    }
+
+    if (isSelfChanged) {
+      table.addDirectory(pathOfUtf8(destinationU8),
+                         usvfs::RedirectionDataLocal(self.target), self.flags, true);
+    }
+    for (const auto& [name, wanted] : level) {
+      if (wanted.isLinked) {
+        continue;
+      }
+      const bfs::path path = pathOfUtf8(destinationU8 + "\\" + name);
+      const usvfs::RedirectionDataLocal data(wanted.target);
+      if (wanted.isDirectory) {
+        table.addDirectory(path, data, wanted.flags, true);
+      } else {
+        table.addFile(path, data, wanted.flags, true);
+      }
+    }
+
+    for (const auto& [sourceU8, names] : inverse) {
+      relinkInverse(sourceU8, destinationU8, names);
+    }
+
+    context->updateParameters();
+    return TRUE;
+  } catch (const std::exception& e) {
+    spdlog::get("usvfs")->error("failed to link a directory again: {}", e.what());
+    SetLastError(ERROR_INVALID_DATA);
+    return FALSE;
+  }
+}
+
+BOOL WINAPI usvfsVirtualForgetSource(LPCWSTR source)
+{
+  if (context == nullptr || source == nullptr) {
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+  }
+  try {
+    auto node = context->inverseTable()->findNodeUtf8(
+        ush::string_cast<std::string>(source, ush::CodePage::UTF8));
+    if (node.get() != nullptr) {
+      node->removeFromTree();
+    }
+    return TRUE;
+  } catch (const std::exception& e) {
+    spdlog::get("usvfs")->error("failed to forget a source: {}", e.what());
+    SetLastError(ERROR_INVALID_DATA);
+    return FALSE;
+  }
+}
+
+BOOL WINAPI usvfsMappingsUnpublished()
+{
+  return context != nullptr && context->redirectionTable().isUnpublished() ? TRUE
+                                                                            : FALSE;
 }
 
 BOOL WINAPI usvfsVirtualLinkReserve(size_t entries, size_t chars)

@@ -570,6 +570,21 @@ public:
     bumpTreeGeneration();
   }
 
+  /**
+   * @brief give the child at the specified iterator the same name with another case:
+   * of the entries that share a name, the first one linked decides its case
+   * @param name compares as "equal" to the current name, so it is as long
+   **/
+  void setNameCase(file_iterator iter, std::string_view name)
+  {
+    // in place: neither the order of the children nor their memory changes
+    m_Nodes.modify(iter, [&](auto& element) {
+      std::copy(name.begin(), name.end(), element.first.begin());
+    });
+    std::copy(name.begin(), name.end(), iter->second->m_Name.begin());
+    bumpTreeGeneration();
+  }
+
   void removeFromTree()
   {
     if (auto par = parent()) {
