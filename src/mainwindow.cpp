@@ -201,6 +201,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "downloadcleanupdialog.h"
 #include "gameplugins.h"
+#include "githubsourcesdialog.h"
 #include "overwriteorigins.h"
 #include "vfsactivitydialog.h"
 
@@ -318,6 +319,11 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
       DownloadCleanupDialog dialog(m_OrganizerCore, this);
       dialog.exec();
     });
+    auto* sources = new QAction(tr("Sources of the downloads..."), ui->menuTools);
+    connect(sources, &QAction::triggered, this, [this] {
+      GitHubSourcesDialog dialog(m_OrganizerCore, {}, this);
+      dialog.exec();
+    });
     auto* vfsActivity = new QAction(tr("VFS activity..."), ui->menuTools);
     connect(vfsActivity, &QAction::triggered, this, [this] {
       VfsActivityDialog dialog(m_OrganizerCore, this);
@@ -332,6 +338,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
     ui->menuTools->insertAction(before, exportList);
     ui->menuTools->insertAction(before, sortOverwrite);
     ui->menuTools->insertAction(before, cleanDownloads);
+    ui->menuTools->insertAction(before, sources);
     ui->menuTools->insertAction(before, vfsActivity);
     ui->menuTools->insertSeparator(before);
   }
@@ -639,6 +646,12 @@ void MainWindow::setupModList()
 {
   ui->modList->setup(m_OrganizerCore, m_CategoryFactory, this, ui);
 
+  connect(&ui->modList->actions(), &ModListViewActions::gitHubUpdatesChecked,
+          m_UpdatesTab, [this] {
+            if (m_UpdatesTab->isVisible()) {
+              m_UpdatesTab->activated();
+            }
+          });
   connect(&ui->modList->actions(), &ModListViewActions::overwriteCleared, [=]() {
     scheduleCheckForProblems();
   });
@@ -650,6 +663,43 @@ void MainWindow::setupModList()
   connect(m_OrganizerCore.modList(), &ModList::modPrioritiesChanged, [&]() {
     m_ArchiveListWriter.write();
   });
+}
+
+// The icon of the collections in the color of another one: themes that draw their own
+// toolbar icons do not know this action, and the default icon stands out among them.
+static QIcon collectionsIconLike(const QIcon& themed)
+{
+  const QImage image =
+      themed.pixmap(QSize(64, 64)).toImage().convertToFormat(QImage::Format_ARGB32);
+  double r = 0, g = 0, b = 0, sum = 0, opaque = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      const QRgb p = image.pixel(x, y);
+      const int a  = qAlpha(p);
+      r += qRed(p) * a;
+      g += qGreen(p) * a;
+      b += qBlue(p) * a;
+      sum += a;
+      opaque = std::max<double>(opaque, a);
+    }
+  }
+  if (sum <= 0) {
+    return {};
+  }
+  const QColor color(qRound(r / sum), qRound(g / sum), qRound(b / sum),
+                     static_cast<int>(opaque));
+
+  QIcon icon;
+  const QIcon flat(":/MO/gui/collections-flat");
+  for (const int size : {16, 24, 32, 48, 64, 128}) {
+    QPixmap pixmap = flat.pixmap(QSize(size, size), 1.0);
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), color);
+    painter.end();
+    icon.addPixmap(pixmap);
+  }
+  return icon;
 }
 
 void MainWindow::resetActionIcons()
@@ -678,6 +728,21 @@ void MainWindow::resetActionIcons()
   // anything for it
   m_originalNotificationIcon = {};
 
+  // sets the icon of the action, used by the menu bar, and of its toolbar button
+  const auto setIcon = [this](QAction* action, const QIcon& icon) {
+    QWidget* actionWidget = ui->toolBar->widgetForAction(action);
+    if (auto* actionButton = dynamic_cast<QAbstractButton*>(actionWidget)) {
+      actionButton->setIcon(icon);
+    }
+    action->setIcon(icon);
+  };
+
+  if (m_defaultCollectionsIcon.isNull()) {
+    m_defaultCollectionsIcon = ui->actionCollections->icon();
+  }
+  bool collectionsThemed = false;
+  QIcon nexusIcon;
+
   // QActions created from the .ui file are children of the main window
   for (QAction* action : findChildren<QAction*>()) {
     // creating a dummy button
@@ -698,21 +763,27 @@ void MainWindow::resetActionIcons()
       continue;
     }
 
-    // button associated with the action on the toolbar
-    QWidget* actionWidget = ui->toolBar->widgetForAction(action);
+    setIcon(action, icon);
 
-    if (auto* actionButton = dynamic_cast<QAbstractButton*>(actionWidget)) {
-      actionButton->setIcon(icon);
+    if (action == ui->actionNexus) {
+      nexusIcon = icon;
+    } else if (action == ui->actionCollections) {
+      collectionsThemed = true;
     }
-
-    // the action's icon is used by the menu bar
-    action->setIcon(icon);
 
     if (action == ui->actionNotifications) {
       // if the stylesheet has set a notification icon, remember it here so it
       // can be used in updateProblemsButton()
       m_originalNotificationIcon = icon;
     }
+  }
+
+  if (!collectionsThemed) {
+    QIcon icon;
+    if (!nexusIcon.isNull()) {
+      icon = collectionsIconLike(nexusIcon);
+    }
+    setIcon(ui->actionCollections, icon.isNull() ? m_defaultCollectionsIcon : icon);
   }
 
   // update the button for the potentially new icon
@@ -3585,8 +3656,11 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
   }
   for (auto game : games) {
     IPluginGame* gamePlugin = m_OrganizerCore.getGame(game);
-    if (gamePlugin != nullptr &&
-        gamePlugin->gameShortName().compare("SkyrimSE", Qt::CaseInsensitive) == 0)
+    if (gamePlugin == nullptr) {
+      // no plugin for this game, validShortNames() can name games not installed here
+      continue;
+    }
+    if (gamePlugin->gameShortName().compare("SkyrimSE", Qt::CaseInsensitive) == 0)
       searchedMO2NexusGame = true;
     auto iter = sorted.equal_range(gamePlugin->gameNexusName());
     for (auto result = iter.first; result != iter.second; ++result) {
@@ -4530,6 +4604,13 @@ void MainWindow::dropEvent(QDropEvent* event)
   for (const QUrl& url : event->mimeData()->urls()) {
     if (url.isLocalFile()) {
       dropLocalFile(url, outputDir, action == Qt::MoveAction);
+    } else if (const auto link = GitHubLink::parse(url.url());
+               link && (link->kind == GitHubLink::Repository ||
+                        link->kind == GitHubLink::Release)) {
+      // a page and not a file; shown once the browser has its drop back
+      QTimer::singleShot(0, this, [this, address = url.url()] {
+        GitHubFilesDialog::downloadFrom(m_OrganizerCore, this, address);
+      });
     } else {
       m_OrganizerCore.downloadManager()->startDownloadURLs(QStringList() << url.url());
     }

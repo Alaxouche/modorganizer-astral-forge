@@ -1,4 +1,6 @@
 #include "updatestab.h"
+#include "githubsourcesdialog.h"
+#include "githubupdates.h"
 #include "modinfo.h"
 #include "nexusinterface.h"
 #include "organizercore.h"
@@ -28,6 +30,7 @@ enum Column
   ColInstalled,
   ColNewest,
   ColUpdated,
+  ColSource,
   ColCount
 };
 
@@ -79,9 +82,9 @@ UpdatesTab::UpdatesTab(OrganizerCore& core, QWidget* parent)
   m_ages    = new QButtonGroup(this);
   m_ages->setExclusive(true);
   const std::pair<int, QString> ages[] = {
-      {AgeAll, tr("Every mod with a newer version on Nexus")},
-      {AgeMonth, tr("Mods updated on Nexus more than a month ago")},
-      {AgeHalfYear, tr("Mods updated on Nexus more than six months ago")}};
+      {AgeAll, tr("Every mod with a newer version")},
+      {AgeMonth, tr("Mods updated more than a month ago")},
+      {AgeHalfYear, tr("Mods updated more than six months ago")}};
   for (const auto& [id, tip] : ages) {
     auto* b = new QPushButton;
     b->setCheckable(true);
@@ -103,11 +106,12 @@ UpdatesTab::UpdatesTab(OrganizerCore& core, QWidget* parent)
 
   m_list = new QTreeWidget;
   m_list->setColumnCount(ColCount);
-  m_list->setHeaderLabels({tr("Mod"), tr("Installed"), tr("Newest"), tr("Updated")});
+  m_list->setHeaderLabels(
+      {tr("Mod"), tr("Installed"), tr("Newest"), tr("Updated"), tr("Source")});
   m_list->headerItem()->setToolTip(
       ColUpdated,
-      tr("When the mod was last updated on Nexus: the installed version is at "
-         "least that far behind"));
+      tr("When the mod was last updated on Nexus, or its newest release published on "
+         "GitHub: the installed version is at least that far behind"));
   m_list->setRootIsDecorated(false);
   m_list->setUniformRowHeights(true);
   m_list->setAlternatingRowColors(true);
@@ -124,6 +128,7 @@ UpdatesTab::UpdatesTab(OrganizerCore& core, QWidget* parent)
   m_list->setColumnWidth(ColInstalled, fm.horizontalAdvance("0000.00.00") + 24);
   m_list->setColumnWidth(ColNewest, fm.horizontalAdvance("0000.00.00") + 24);
   m_list->setColumnWidth(ColUpdated, fm.horizontalAdvance("00 months ago") + 28);
+  m_list->setColumnWidth(ColSource, fm.horizontalAdvance("GitHub") + 28);
   layout->addWidget(m_list, 1);
 
   m_note = new QLabel;
@@ -166,7 +171,11 @@ void UpdatesTab::refresh()
   for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
     ModInfo::Ptr mod = ModInfo::getByIndex(i);
     if (!mod || mod->isSeparator() || mod->isOverwrite() || mod->isForeign() ||
-        mod->isBackup() || mod->nexusId() <= 0) {
+        mod->isBackup()) {
+      continue;
+    }
+    const bool isGitHub = !GitHubUpdates::pageOf(*mod).isEmpty();
+    if (mod->nexusId() <= 0 && !isGitHub) {
       continue;
     }
     if (const QDateTime checked = mod->getLastNexusUpdate();
@@ -190,6 +199,7 @@ void UpdatesTab::refresh()
     item->setToolTip(ColUpdated, updated.isValid() ? QLocale::system().toString(
                                                          updated, QLocale::LongFormat)
                                                    : QString());
+    item->setText(ColSource, isGitHub ? QString("GitHub") : QString("Nexus"));
     // unknown dates last when sorted from the oldest
     item->setData(ColUpdated, SortRole,
                   updated.isValid() ? updated.toSecsSinceEpoch()
@@ -214,7 +224,7 @@ void UpdatesTab::refresh()
   m_note->setText(
       lastCheck.isValid()
           ? tr("From the last update check, %1. Use Check for Updates in the mod list "
-               "to ask Nexus again.")
+               "to ask Nexus and GitHub again.")
                 .arg(QLocale::system().toString(lastCheck, QLocale::ShortFormat))
           : tr("No update check yet: use Check for Updates in the mod list."));
 
@@ -243,7 +253,14 @@ void UpdatesTab::applyFilter()
 void UpdatesTab::visit(const QString& modName)
 {
   ModInfo::Ptr mod = ModInfo::getByName(modName);
-  if (!mod || mod->nexusId() <= 0) {
+  if (!mod) {
+    return;
+  }
+  if (const QString page = GitHubUpdates::pageOf(*mod); !page.isEmpty()) {
+    shell::Open(QUrl(page + "/releases"));
+    return;
+  }
+  if (mod->nexusId() <= 0) {
     return;
   }
   shell::Open(
@@ -253,20 +270,34 @@ void UpdatesTab::visit(const QString& modName)
 void UpdatesTab::listMenu(const QPoint& pos)
 {
   QStringList names;
+  bool hasGitHub = false, hasNexus = false;
   for (auto* item : m_list->selectedItems()) {
     names.append(item->text(ColName));
+    (item->text(ColSource) == "GitHub" ? hasGitHub : hasNexus) = true;
   }
   if (names.isEmpty()) {
     return;
   }
 
   QMenu menu(this);
-  menu.addAction(tr("Visit on Nexus"), [this, names] {
-    for (const QString& name : names) {
-      visit(name);
-    }
-  });
+  menu.addAction(!hasGitHub  ? tr("Visit on Nexus")
+                 : !hasNexus ? tr("Visit on GitHub")
+                             : tr("Visit on Nexus or GitHub"),
+                 [this, names] {
+                   for (const QString& name : names) {
+                     visit(name);
+                   }
+                 });
   if (names.size() == 1) {
+    if (hasGitHub) {
+      menu.addAction(tr("Download a Release..."), [this, names] {
+        const ModInfo::Ptr mod = ModInfo::getByName(names.first());
+        const QString page     = mod ? GitHubUpdates::pageOf(*mod) : QString();
+        if (!page.isEmpty()) {
+          GitHubFilesDialog::downloadFrom(m_core, window(), page);
+        }
+      });
+    }
     menu.addAction(tr("Show in Mod List"), [this, names] {
       emit showInModList(names.first());
     });

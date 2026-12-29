@@ -454,6 +454,12 @@ public:
   bool useProxy() const;
   void setUseProxy(bool b);
 
+  // whether downloads coming from a GitHub release get their source written in their
+  // .meta file by themselves
+  //
+  bool gitHubSources() const;
+  void setGitHubSources(bool b);
+
   // add a new download speed to the list for the given server; each server
   // remembers the last couple of download speeds and displays the average in
   // the network settings

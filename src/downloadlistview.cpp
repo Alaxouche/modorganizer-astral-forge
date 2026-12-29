@@ -327,10 +327,19 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
           menu.addAction(tr("Query Info"), [=] {
             run(&DownloadListView::issueQueryInfoMd5);
           });
-        else
+        else if (!m_Manager->gitHubPage(row).isEmpty())
+          menu.addAction(tr("Visit on GitHub"), [=] {
+            run(&DownloadListView::issueVisitOnGitHub);
+          });
+        else if (m_Manager->getModID(row) > 0)
           menu.addAction(tr("Visit on Nexus"), [=] {
             run(&DownloadListView::issueVisitOnNexus);
           });
+        if (m_Manager->getModID(row) <= 0) {
+          menu.addAction(tr("Find its Source..."), [=] {
+            emit showSources({name});
+          });
+        }
 
         QMenu* open = menu.addMenu(tr("Open"));
         open->addAction(tr("Open File"), [=] {
@@ -387,6 +396,10 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
     // display download-specific actions
   }
 
+  menu.addAction(tr("Download from a Link..."), [=] {
+    emit downloadFromLink();
+  });
+
   // the actions on every download, in two sub menus
   QMenu* all = menu.addMenu(tr("All Downloads"));
   if (!hidden) {
@@ -439,6 +452,9 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
     });
   }
   all->addSeparator();
+  all->addAction(tr("Sources of the Downloads..."), [=] {
+    emit showSources({});
+  });
   all->addAction(tr("Mark Unused Downloads as Uninstalled..."), [=] {
     emit markUnusedDownloads();
   });
@@ -636,6 +652,11 @@ void DownloadListView::issueRestoreToViewAll()
 void DownloadListView::issueVisitOnNexus(int index)
 {
   emit visitOnNexus(index);
+}
+
+void DownloadListView::issueVisitOnGitHub(int index)
+{
+  emit visitOnGitHub(index);
 }
 
 void DownloadListView::issueOpenFile(int index)

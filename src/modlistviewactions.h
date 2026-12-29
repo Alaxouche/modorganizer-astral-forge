@@ -9,6 +9,7 @@
 
 class CategoryFactory;
 class FilterList;
+class GitHubUpdates;
 class MainWindow;
 class ModListView;
 class PluginListView;
@@ -171,6 +172,10 @@ signals:
   //
   void modInfoDisplayed() const;
 
+  // emitted when the releases of the mods from GitHub have been checked
+  //
+  void gitHubUpdatesChecked() const;
+
 private:
   // find the priority where to install or create a mod for the
   // given index (e.g. above, below, inside separator or at the end)
@@ -213,6 +218,7 @@ private:
   PluginListView* m_pluginView;
   QObject* m_receiver;
   QWidget* m_parent;
+  GitHubUpdates* m_gitHubUpdates;
 };
 
 #endif

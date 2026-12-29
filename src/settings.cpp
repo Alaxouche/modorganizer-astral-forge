@@ -1795,6 +1795,16 @@ void NetworkSettings::setUseProxy(bool b)
   set(m_Settings, "Settings", "use_proxy", b);
 }
 
+bool NetworkSettings::gitHubSources() const
+{
+  return get<bool>(m_Settings, "Settings", "github_sources", true);
+}
+
+void NetworkSettings::setGitHubSources(bool b)
+{
+  set(m_Settings, "Settings", "github_sources", b);
+}
+
 void NetworkSettings::setDownloadSpeed(const QString& name, int bytesPerSecond)
 {
   auto current = servers();

@@ -1,6 +1,7 @@
 #include "downloadstab.h"
 #include "downloadlist.h"
 #include "downloadlistview.h"
+#include "githubsourcesdialog.h"
 #include "modinfo.h"
 #include "modlistview.h"
 #include "organizercore.h"
@@ -208,6 +209,16 @@ DownloadsTab::DownloadsTab(OrganizerCore& core, Ui::MainWindow* mwui)
           SLOT(queryInfoMd5(int)));
   connect(ui.list, SIGNAL(visitOnNexus(int)), m_core.downloadManager(),
           SLOT(visitOnNexus(int)));
+  connect(ui.list, &DownloadListView::visitOnGitHub, m_core.downloadManager(),
+          &DownloadManager::visitOnGitHub);
+  connect(ui.list, &DownloadListView::showSources, this,
+          [this](const QStringList& names) {
+            GitHubSourcesDialog dialog(m_core, names, ui.list->window());
+            dialog.exec();
+          });
+  connect(ui.list, &DownloadListView::downloadFromLink, this, [this] {
+    GitHubFilesDialog::downloadFrom(m_core, ui.list->window());
+  });
   connect(ui.list, SIGNAL(openFile(int)), m_core.downloadManager(),
           SLOT(openFile(int)));
   connect(ui.list, SIGNAL(openMetaFile(int)), m_core.downloadManager(),

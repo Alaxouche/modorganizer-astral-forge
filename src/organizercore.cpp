@@ -1121,17 +1121,27 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
   return {-1, nullptr};
 }
 
+// a mod installed from a GitHub release gets the page of its repository, unless it has
+// a page already
+static void setGitHubPage(const ModInfo::Ptr& mod, const QString& page)
+{
+  if (!page.isEmpty() && mod->nexusId() <= 0 && mod->url().isEmpty()) {
+    mod->setUrl(page);
+  }
+}
+
 ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
 {
   ScopedDisableDirWatcher scopedDirwatcher(&m_DownloadManager);
 
   try {
-    QString fileName        = m_DownloadManager.getFilePath(index);
-    QString downloadName    = m_DownloadManager.getFileName(index);
-    QString gameName        = m_DownloadManager.getGameName(index);
-    int modID               = m_DownloadManager.getModID(index);
-    int fileID              = m_DownloadManager.getFileInfo(index)->fileID;
-    ModInfo::Ptr currentMod = nullptr;
+    QString fileName         = m_DownloadManager.getFilePath(index);
+    QString downloadName     = m_DownloadManager.getFileName(index);
+    QString gameName         = m_DownloadManager.getGameName(index);
+    int modID                = m_DownloadManager.getModID(index);
+    int fileID               = m_DownloadManager.getFileInfo(index)->fileID;
+    const QString gitHubPage = m_DownloadManager.gitHubPage(index, false);
+    ModInfo::Ptr currentMod  = nullptr;
     GuessedValue<QString> modName;
 
     // see if there already are mods with the specified mod id
@@ -1156,6 +1166,7 @@ ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
       // written now: the next install into this mod (a merge) reads meta.ini again,
       // and the periodic save may not have come by then
       modInfo->addInstalledFile(modID, fileID);
+      setGitHubPage(modInfo, gitHubPage);
       modInfo->saveMeta();
 
       // the installer runs the event loop, downloads can be added or removed
@@ -1198,6 +1209,7 @@ ModInfo::Ptr OrganizerCore::installArchive(const QString& archivePath, int prior
       int modId  = m_DownloadManager.getModID(dlIdx);
       int fileId = m_DownloadManager.getFileInfo(dlIdx)->fileID;
       modInfo->addInstalledFile(modId, fileId);
+      setGitHubPage(modInfo, m_DownloadManager.gitHubPage(dlIdx, false));
       modInfo->saveMeta();
     }
     m_DownloadManager.markInstalled(archivePath);

@@ -57,7 +57,7 @@ HomeTab::HomeTab(OrganizerCore& core, QWidget* parent) : QWidget(parent), m_core
 
   m_mods     = addCard(tr("Mods"), tr("Conflict map"));
   m_plugins  = addCard(tr("Plugins"), tr("Show the plugins"));
-  m_updates  = addCard(tr("Updates on Nexus"), tr("Show the updates"));
+  m_updates  = addCard(tr("Updates"), tr("Show the updates"));
   m_problems = addCard(tr("Notifications"), tr("Show the notifications"));
   m_crashes  = addCard(tr("Last crashes"), tr("Show the crash logs"));
   m_disk     = addCard(tr("Disk space"), tr("Show the downloads"));

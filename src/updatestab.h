@@ -1,9 +1,9 @@
 #ifndef MODORGANIZER_UPDATESTAB_INCLUDED
 #define MODORGANIZER_UPDATESTAB_INCLUDED
 
-// Tab of the right pane listing the mods with a newer version on Nexus, from what MO2
-// already knows (the last update check): the version installed and the newest, and
-// how long ago the mod was updated on Nexus, which is at least how far behind the
+// Tab of the right pane listing the mods with a newer version on Nexus or GitHub, from
+// what MO2 already knows (the last update check): the version installed and the newest,
+// and how long ago the mod was updated there, which is at least how far behind the
 // installed version is. No request is sent; "Check for Updates" in the mod list
 // refreshes what it shows.
 

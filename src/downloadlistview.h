@@ -94,6 +94,12 @@ signals:
   void pauseDownload(int index);
   void resumeDownload(int index);
   void visitOnNexus(int index);
+  void visitOnGitHub(int index);
+
+  // the window of the sources; the names are the downloads to show, all when empty
+  void showSources(QStringList fileNames);
+  void downloadFromLink();
+
   void openFile(int index);
   void openMetaFile(int index);
   void openInDownloadsFolder(int index);
@@ -127,6 +133,7 @@ private slots:
   void issueRestoreToView(int index);
   void issueRestoreToViewAll();
   void issueVisitOnNexus(int index);
+  void issueVisitOnGitHub(int index);
   void issueOpenFile(int index);
   void issueOpenMetaFile(int index);
   void issueOpenInDownloadsFolder(int index);
