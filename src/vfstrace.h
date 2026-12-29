@@ -41,7 +41,7 @@ private:
   // waits for the processes of the VFS to end, reading ahead meanwhile, then keeps
   // the list (when this one started it)
   void run(std::wstring listFile, bool tracing);
-  void save(const std::wstring& listFile);
+  void save(const std::wstring& listFile, bool readSizes);
 
   std::thread m_Thread;
   std::atomic<bool> m_Running{false};

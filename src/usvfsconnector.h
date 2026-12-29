@@ -166,7 +166,18 @@ private:
   {
     None,
     All,
-    Tail
+    // only the overwrite gained entries: it is linked again on top
+    Tail,
+    // folders or mappings changed: what they touch is linked again
+    Changes
+  };
+
+  // what became of a folder of m_LastFolders
+  enum FolderState : char
+  {
+    Same,
+    Changed,
+    Missing
   };
 
   // held by a build, which can run off the main thread
@@ -224,7 +235,16 @@ private:
   void forgetLastMapping();
   // starts or stops m_OtherInstanceCheck from any thread
   void checkOtherInstances(bool on);
-  Reuse howToReuse(const MappingType& mapping);
+  // folders gets the state of each of m_LastFolders, unless the result is None
+  Reuse howToReuse(const MappingType& mapping, size_t tailStart,
+                   std::vector<FolderState>& states);
+  std::vector<FolderState> folderStates() const;
+  // Links again, in the tree as it is, only the virtual folders that a changed folder
+  // or an added, removed or moved mapping touches, and makes the mapping the last one.
+  // False when everything must be linked again instead: the last mapping and the tree
+  // are of no use then.
+  bool relinkChanges(const MappingType& mapping, size_t tailStart,
+                     const std::vector<FolderState>& states);
   // Walks a mapping. With listing, also lists what a directory mapping holds as
   // usvfsVirtualLinkDirectoryListing takes it, and sets isListed when every folder of
   // it could be read.
