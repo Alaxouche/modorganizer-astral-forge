@@ -335,6 +335,9 @@ private:
   // when painting the count
   QIcon m_originalNotificationIcon;
 
+  // icon of the collections for the themes that do not draw the toolbar
+  QIcon m_defaultCollectionsIcon;
+
   std::atomic<std::size_t> m_NumberOfProblems;
   std::atomic<bool> m_ProblemsCheckRequired;
   std::mutex m_CheckForProblemsMutex;

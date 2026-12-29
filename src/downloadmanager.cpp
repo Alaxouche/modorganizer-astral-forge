@@ -22,12 +22,14 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "bbcode.h"
 #include "envfs.h"
 #include "filesystemutilities.h"
+#include "githubautosource.h"
 #include "iplugingame.h"
 #include "nexusinterface.h"
 #include "nxmaccessmanager.h"
 #include "nxmurl.h"
 #include "organizercore.h"
 #include "selectiondialog.h"
+#include "settings.h"
 #include "shared/util.h"
 #include "thread_utils.h"
 #include "utility.h"
@@ -98,6 +100,7 @@ DownloadManager::DownloadInfo::readMetaData(const QString& metaFileName)
   meta.uninstalled = metaFile.value("uninstalled", false).toBool();
   meta.installed   = metaFile.value("installed", false).toBool();
   meta.url         = metaFile.value("url", "").toString();
+  meta.directURL   = metaFile.value("directURL", "").toString();
   meta.gameName    = metaFile.value("gameName", "").toString();
   meta.modID       = metaFile.value("modID", 0).toInt();
   meta.fileID      = metaFile.value("fileID", 0).toInt();
@@ -184,6 +187,7 @@ DownloadManager::DownloadInfo* DownloadManager::DownloadInfo::createFromMetaData
   info->m_PreResumeSize  = info->m_TotalSize;
   info->m_CurrentUrl     = 0;
   info->m_Urls           = meta.url.split(";");
+  info->m_DirectURL      = meta.directURL;
   info->m_Tries          = 0;
   info->m_TaskProgressId = TaskProgressManager::instance().getId();
   info->m_FileInfo = new ModRepositoryFileInfo(meta.gameName, meta.modID, meta.fileID);
@@ -324,8 +328,9 @@ QString DownloadManager::DownloadInfo::currentURL()
 }
 
 DownloadManager::DownloadManager(NexusInterface* nexusInterface, QObject* parent)
-    : m_NexusInterface(nexusInterface), m_DirWatcher(this), m_ShowHidden(false),
-      m_ParentWidget(nullptr)
+    : m_NexusInterface(nexusInterface), m_GitHub(new GitHubReleases(this)),
+      m_GitHubAuto(new GitHubAutoSource(*this, *m_GitHub)), m_DirWatcher(this),
+      m_ShowHidden(false), m_ParentWidget(nullptr)
 {
   m_OrganizerCore = dynamic_cast<OrganizerCore*>(parent);
   // a tool writing many files to the downloads folder fires the watcher for each
@@ -643,6 +648,26 @@ void DownloadManager::refreshList()
     });
 
     log::debug("saw {} downloads", m_ActiveDownloads.size());
+
+    const NetworkSettings& network = m_OrganizerCore->settings().network();
+    if (network.gitHubSources() && !network.offlineMode()) {
+      // the last filter is for the downloads not finished
+      const auto isArchive = [&](const std::wstring& name) {
+        return std::any_of(nameFilters.begin(), nameFilters.end() - 1,
+                           [&](const std::wstring& extension) {
+                             return name.ends_with(extension);
+                           });
+      };
+      QStringList withoutMeta;
+      for (const ListedFile& file : listedFiles) {
+        if (isArchive(file.lowerName) &&
+            !filesByName.contains(file.lowerName + std::wstring(metaSuffix))) {
+          withoutMeta.append(QString::fromStdWString(file.name));
+        }
+      }
+      m_GitHubAuto->check(QDir::fromNativeSeparators(m_OutputDirectory), withoutMeta);
+    }
+
   } catch (const std::bad_alloc&) {
     reportError(tr("Memory allocation error (in refreshing directory)."));
   }
@@ -1556,6 +1581,67 @@ void DownloadManager::visitUploaderProfile(int index)
   }
 }
 
+QString DownloadManager::gitHubPage(int index, bool release) const
+{
+  if ((index < 0) || (index >= m_ActiveDownloads.size())) {
+    throw MyException(tr("github page: invalid download index %1").arg(index));
+  }
+  const DownloadInfo* info = m_ActiveDownloads.at(index);
+  if (info->m_FileInfo->modID > 0) {
+    return {};
+  }
+  for (const QString& url : {info->m_DirectURL, info->m_Urls.value(0)}) {
+    if (const auto link = GitHubLink::parse(url)) {
+      GitHubLink page = *link;
+      if (!release) {
+        page.tag.clear();
+      }
+      return page.pageUrl();
+    }
+  }
+  return {};
+}
+
+void DownloadManager::visitOnGitHub(int index)
+{
+  const QString page = gitHubPage(index);
+  if (!page.isEmpty()) {
+    shell::Open(QUrl(page));
+  }
+}
+
+void DownloadManager::setGitHubSource(DownloadInfo* info)
+{
+  const QString url = info->m_Urls.value(0);
+  const auto link   = GitHubLink::parse(url);
+  if (!link || link->tag.isEmpty() ||
+      (link->kind != GitHubLink::Asset && link->kind != GitHubLink::SourceTag)) {
+    return;
+  }
+  ModRepositoryFileInfo* file = info->m_FileInfo;
+  if (file->modID > 0) {
+    return;
+  }
+
+  // no game: Wabbajack would take the file for the mod 0 of Nexus
+  file->gameName    = "";
+  file->modID       = 0;
+  file->fileID      = 0;
+  file->repository  = "GitHub";
+  info->m_DirectURL = url;
+  if (file->name.isEmpty()) {
+    file->name = githubsources::titleOf(info->m_FileName);
+  }
+  if (file->modName.isEmpty()) {
+    // the archives GitHub makes of a tag are called "v1.2.zip"
+    file->modName =
+        link->kind == GitHubLink::SourceTag ? link->name : QString(file->name);
+  }
+  if (!file->version.isValid()) {
+    file->version.parse(githubsources::versionOf(link->tag, info->m_FileName));
+  }
+}
+
 void DownloadManager::openFile(int index)
 {
   if ((index < 0) || (index >= m_ActiveDownloads.size())) {
@@ -2087,6 +2173,9 @@ void DownloadManager::createMetaFile(DownloadInfo* info)
   metaFile.setValue("modID", info->m_FileInfo->modID);
   metaFile.setValue("fileID", info->m_FileInfo->fileID);
   metaFile.setValue("url", info->m_Urls.join(";"));
+  if (!info->m_DirectURL.isEmpty()) {
+    metaFile.setValue("directURL", info->m_DirectURL);
+  }
   metaFile.setValue("name", info->m_FileInfo->name);
   metaFile.setValue("description", info->m_FileInfo->description);
   metaFile.setValue("modName", info->m_FileInfo->modName);
@@ -2805,6 +2894,9 @@ void DownloadManager::finishDownload(DownloadID id)
     }
 
     if (!isNexus) {
+      if (m_OrganizerCore->settings().network().gitHubSources()) {
+        setGitHubSource(info);
+      }
       setState(info, STATE_READY);
     }
 

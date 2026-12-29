@@ -168,6 +168,11 @@ mo2_add_filter(NAME src/downloads GROUPS
 	downloadlist
 	downloadlistview
 	downloadmanager
+	githubautosource
+	githubreleases
+	githubsources
+	githubsourcesdialog
+	githubupdates
 )
 
 mo2_add_filter(NAME src/env GROUPS

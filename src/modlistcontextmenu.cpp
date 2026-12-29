@@ -2,6 +2,8 @@
 
 #include <report.h>
 
+#include "githubsourcesdialog.h"
+#include "githubupdates.h"
 #include "modlist.h"
 #include "modlistbypriorityproxy.h"
 #include "modlistview.h"
@@ -502,6 +504,11 @@ void ModListContextMenu::addBackupActions(ModInfo::Ptr mod)
       m_actions.visitWebPage(m_selected);
     });
   }
+  if (const QString page = GitHubUpdates::pageOf(*mod); !page.isEmpty()) {
+    addAction(tr("Download a Release..."), [=, this]() {
+      GitHubFilesDialog::downloadFrom(m_core, m_view->window(), page);
+    });
+  }
 
   addAction(tr("Open in Explorer"), [=]() {
     m_actions.openExplorer(m_selected);
@@ -521,7 +528,7 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
     });
   }
 
-  if (mod->nexusId() > 0)
+  if (mod->nexusId() > 0 || !GitHubUpdates::pageOf(*mod).isEmpty())
     addAction(tr("Force-check updates"), [=]() {
       m_actions.checkModsForUpdates(m_selected);
     });

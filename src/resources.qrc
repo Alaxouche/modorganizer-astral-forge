@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/MO/gui">
         <file alias="save">resources/save.svg</file>
+        <file alias="collections-flat">resources/collections-flat.svg</file>
         <file alias="word-wrap">resources/word-wrap.svg</file>
         <file>resources/help-browser.png</file>
         <file alias="add">resources/list-add.png</file>

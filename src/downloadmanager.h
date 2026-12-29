@@ -51,6 +51,8 @@ namespace MOBase
 class IPluginGame;
 }
 
+class GitHubAutoSource;
+class GitHubReleases;
 class NexusInterface;
 class PluginContainer;
 class OrganizerCore;
@@ -194,6 +196,8 @@ private:
       bool uninstalled;
       bool installed;
       QString url;
+      // where Wabbajack gets the file, for what does not come from Nexus
+      QString directURL;
       QString gameName;
       int modID;
       int fileID;
@@ -229,6 +233,7 @@ private:
     DownloadState m_State;
     int m_CurrentUrl;
     QStringList m_Urls;
+    QString m_DirectURL;
     qint64 m_ResumePos;
     qint64 m_TotalSize;
     QDateTime m_Created;  // used as a cache in DownloadManager::getFileTime, may not be
@@ -571,6 +576,13 @@ public:
    */
   void refreshList();
 
+  // the releases of GitHub, read once in a session for everything that needs them
+  GitHubReleases& gitHub() const { return *m_GitHub; }
+
+  // the GitHub page a download comes from, of its release or of the repository; empty
+  // for the other downloads
+  QString gitHubPage(int index, bool release = true) const;
+
   // the .meta files of a download folder, read on another thread before the first
   // refreshList() needs them
   class PrefetchedMeta;
@@ -717,6 +729,8 @@ public slots:
 
   void visitUploaderProfile(int index);
 
+  void visitOnGitHub(int index);
+
   void openFile(int index);
 
   void openMetaFile(int index);
@@ -846,11 +860,16 @@ private:
 
   QString getValidGameShortName(const QString& gameNexusName) const;
 
+  // sets the source of a finished download that came from a GitHub release
+  void setGitHubSource(DownloadInfo* info);
+
 private:
   static const int AUTOMATIC_RETRIES = 3;
 
 private:
   NexusInterface* m_NexusInterface;
+  GitHubReleases* m_GitHub;
+  GitHubAutoSource* m_GitHubAuto;
 
   OrganizerCore* m_OrganizerCore;
   QWidget* m_ParentWidget;

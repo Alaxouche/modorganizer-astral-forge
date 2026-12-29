@@ -16,6 +16,7 @@
 #include "downloadmanager.h"
 #include "filedialogmemory.h"
 #include "filterlist.h"
+#include "githubupdates.h"
 #include "listdialog.h"
 #include "messagedialog.h"
 #include "modelutils.h"
@@ -42,8 +43,30 @@ ModListViewActions::ModListViewActions(OrganizerCore& core, FilterList& filters,
                                        QObject* nxmReceiver)
     : QObject(view), m_core(core), m_filters(filters), m_categories(categoryFactory),
       m_view(view), m_pluginView(pluginView), m_parent(view->topLevelWidget()),
-      m_receiver(nxmReceiver)
-{}
+      m_receiver(nxmReceiver), m_gitHubUpdates(new GitHubUpdates(core, this))
+{
+  connect(m_gitHubUpdates, &GitHubUpdates::checked, this,
+          [this](int, int updates, int left) {
+            if (updates > 0) {
+              m_view->invalidateFilter();
+            }
+            QStringList text;
+            if (updates > 0) {
+              text.append(
+                  tr("%n mod(s) from GitHub have a newer release.", "", updates));
+            }
+            if (left > 0) {
+              text.append(tr("%n mod(s) from GitHub could not be checked: its limit of "
+                             "requests per hour is reached. They come first in the "
+                             "next check.",
+                             "", left));
+            }
+            if (!text.isEmpty()) {
+              MessageDialog::showMessage(text.join("\n"), m_parent);
+            }
+            emit gitHubUpdatesChecked();
+          });
+}
 
 int ModListViewActions::findInstallPriority(const QModelIndex& index) const
 {
@@ -237,6 +260,8 @@ void ModListViewActions::setAllMatchingModsEnabled(bool enabled) const
 
 void ModListViewActions::checkModsForUpdates() const
 {
+  m_gitHubUpdates->check(m_core.modList()->allMods());
+
   bool checkingModsForUpdate = false;
   if (NexusInterface::instance().getAccessManager()->validated()) {
     checkingModsForUpdate =
@@ -342,9 +367,20 @@ void ModListViewActions::checkModsForUpdates(
 void ModListViewActions::checkModsForUpdates(const QModelIndexList& indices) const
 {
   std::multimap<QString, int> ids;
+  QStringList fromGitHub;
   for (auto& idx : indices) {
     ModInfo::Ptr info = ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt());
+    if (!GitHubUpdates::pageOf(*info).isEmpty()) {
+      fromGitHub.append(info->name());
+      continue;
+    }
     ids.insert(std::make_pair<QString, int>(info->gameName(), info->nexusId()));
+  }
+  if (!fromGitHub.isEmpty()) {
+    m_gitHubUpdates->check(fromGitHub);
+    if (ids.empty()) {
+      return;
+    }
   }
   checkModsForUpdates(ids);
 }

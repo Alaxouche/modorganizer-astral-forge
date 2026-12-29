@@ -186,6 +186,8 @@ QVariant DownloadList::data(const QModelIndex& index, int role) const
       case COL_SOURCEGAME: {
         if (m_manager.isInfoIncomplete(index.row())) {
           return {};
+        } else if (!m_manager.gitHubPage(index.row()).isEmpty()) {
+          return QString("GitHub");
         } else {
           return QString("%1").arg(m_manager.getDisplayGameName(index.row()));
         }
@@ -246,6 +248,12 @@ QVariant DownloadList::data(const QModelIndex& index, int role) const
                    "menu to re-retrieve.");
       } else {
         const MOBase::ModRepositoryFileInfo* info = m_manager.getFileInfo(index.row());
+        if (const QString page = m_manager.gitHubPage(index.row()); !page.isEmpty()) {
+          return QString("%1 %2<br><span>%3</span>")
+              .arg(info->modName.toHtmlEscaped(),
+                   info->version.canonicalString().toHtmlEscaped(),
+                   page.toHtmlEscaped());
+        }
         return QString("%1 (ID %2) %3<br><span>%4</span>")
             .arg(info->modName)
             .arg(m_manager.getModID(index.row()))

@@ -245,12 +245,21 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
           menu.addAction(tr("Query Info"), [=] {
             run(&DownloadListView::issueQueryInfoMd5);
           });
-        } else {
+        } else if (!m_Manager->gitHubPage(row).isEmpty()) {
+          menu.addAction(tr("Visit on GitHub"), [=] {
+            run(&DownloadListView::issueVisitOnGitHub);
+          });
+        } else if (m_Manager->getModID(row) > 0) {
           menu.addAction(tr("Visit on Nexus"), [=] {
             run(&DownloadListView::issueVisitOnNexus);
           });
           menu.addAction(tr("Visit the uploader's profile"), [=] {
             run(&DownloadListView::issueVisitUploaderProfile);
+          });
+        }
+        if (m_Manager->getModID(row) <= 0) {
+          menu.addAction(tr("Find its Source..."), [=] {
+            emit showSources({name});
           });
         }
         menu.addAction(tr("Open File"), [=] {
@@ -306,6 +315,15 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
     // this happens when the download index is not found, ignore it and don't
     // display download-specific actions
   }
+
+  menu.addAction(tr("Download from a Link..."), [=] {
+    emit downloadFromLink();
+  });
+  menu.addAction(tr("Sources of the Downloads..."), [=] {
+    emit showSources({});
+  });
+
+  menu.addSeparator();
 
   menu.addAction(tr("Delete Installed Downloads..."), [=] {
     issueDeleteCompleted();
@@ -469,6 +487,11 @@ void DownloadListView::issueVisitOnNexus(int index)
 void DownloadListView::issueVisitUploaderProfile(int index)
 {
   emit visitUploaderProfile(index);
+}
+
+void DownloadListView::issueVisitOnGitHub(int index)
+{
+  emit visitOnGitHub(index);
 }
 
 void DownloadListView::issueOpenFile(int index)
